@@ -71,6 +71,10 @@ export const en = {
     settingsSaveError: 'Your plan choice could not be saved.',
     actions: 'Actions',
     copyLastWeek: "Copy last week's plan",
+    print: 'Print',
+    printOptions: 'Choose plans to print',
+    both: 'Both',
+    printError: 'The meal plan could not be prepared for printing.',
     copyWeekTitle: 'Copy last week?',
     copyWeekChoice:
       'This week already has meals. Choose whether to replace them or only fill empty cells.',

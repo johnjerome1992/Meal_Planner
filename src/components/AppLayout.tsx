@@ -96,15 +96,15 @@ export function AppLayout() {
     pantryItems?.filter((item) => item.needsToBuy).length ?? 0
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="app-shell flex min-h-screen flex-col">
       <a
         href="#main-content"
-        className="sr-only z-20 rounded-md bg-white px-4 py-3 text-[#355d3d] focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:outline-2 focus:outline-offset-2 focus:outline-[#426d4c]"
+        className="app-skip-link sr-only z-20 rounded-md bg-white px-4 py-3 text-[#355d3d] focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:outline-2 focus:outline-offset-2 focus:outline-[#426d4c]"
       >
         {en.accessibility.skipToContent}
       </a>
 
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <header className="app-header sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link
             to="/"
@@ -153,7 +153,7 @@ export function AppLayout() {
 
       <nav
         aria-label={en.accessibility.mobileNavigation}
-        className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur md:hidden"
+        className="app-mobile-navigation fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur md:hidden"
       >
         <div className="mx-auto flex max-w-lg items-center justify-between gap-1">
           {primaryNavigation.map((item) => (

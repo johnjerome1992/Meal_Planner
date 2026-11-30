@@ -11,8 +11,11 @@ import {
 } from '../../lib/dates'
 import { en } from '../../i18n/en'
 import { DayView } from './DayView'
+import { PrintView, type PrintablePlan } from './PrintView'
 import { WeekGrid } from './WeekGrid'
 import { WeekUndoToast } from './WeekUndoToast'
+
+type PrintSelection = PlanType | 'both'
 
 function getPlanLabel(plan: PlanType): string {
   return plan === 'adults' ? en.planner.adults : en.planner.daughter
@@ -32,9 +35,15 @@ export function PlannerPage() {
   const [actionError, setActionError] = useState<string>()
   const [actionMessage, setActionMessage] = useState<string>()
   const [actionBusy, setActionBusy] = useState(false)
+  const [printOptionsOpen, setPrintOptionsOpen] = useState(false)
   const [copyChoiceOpen, setCopyChoiceOpen] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [clearedEntries, setClearedEntries] = useState<PlanEntry[] | null>(null)
+  const [printRequest, setPrintRequest] = useState<{
+    plans: PrintablePlan[]
+    weekStart: string
+    weekLabel: string
+  } | null>(null)
   const actionsMenuRef = useRef<HTMLDetailsElement | null>(null)
   const entries = useWeekEntries(weekStart, selectedPlan)
   const dismissClearedEntries = useCallback(() => {
@@ -77,6 +86,10 @@ export function PlannerPage() {
     weekStartsOn === 1 &&
     weekStart === currentWeekStart
 
+  const handleAfterPrint = useCallback(() => {
+    setPrintRequest(null)
+  }, [])
+
   async function selectPlan(plan: PlanType) {
     if (plan === selectedPlan || savingPlan) {
       return
@@ -95,6 +108,7 @@ export function PlannerPage() {
   }
 
   function closeActionsMenu() {
+    setPrintOptionsOpen(false)
     if (actionsMenuRef.current) {
       actionsMenuRef.current.open = false
     }
@@ -195,6 +209,39 @@ export function PlannerPage() {
     }
   }
 
+  async function printWeek(selection: PrintSelection) {
+    closeActionsMenu()
+    if (actionBusy) {
+      return
+    }
+
+    setActionError(undefined)
+    setActionMessage(undefined)
+    setActionBusy(true)
+    const requestedWeekStart = weekStart
+    const requestedWeekLabel = weekLabel
+    const requestedPlans: PlanType[] =
+      selection === 'both' ? ['adults', 'daughter'] : [selection]
+
+    try {
+      const printablePlans = await Promise.all(
+        requestedPlans.map(async (plan) => ({
+          plan,
+          entries: await plans.getWeek(requestedWeekStart, plan),
+        })),
+      )
+      setPrintRequest({
+        plans: printablePlans,
+        weekStart: requestedWeekStart,
+        weekLabel: requestedWeekLabel,
+      })
+    } catch {
+      setActionError(en.planner.printError)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
   function chooseDate(date: string) {
     if (date) {
       setWeekStart(getWeekStart(date, weekStartsOn))
@@ -202,7 +249,12 @@ export function PlannerPage() {
   }
 
   return (
-    <section aria-labelledby="planner-title" aria-busy={!settingsReady}>
+    <section
+      className="planner-page"
+      data-printing={printRequest ? 'true' : undefined}
+      aria-labelledby="planner-title"
+      aria-busy={!settingsReady}
+    >
       <PageTitle id="planner-title" title={en.navigation.planner} />
 
       <div className="mt-6 flex flex-col gap-4">
@@ -300,7 +352,15 @@ export function PlannerPage() {
                 className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
               />
             </label>
-            <details ref={actionsMenuRef} className="relative">
+            <details
+              ref={actionsMenuRef}
+              className="relative"
+              onToggle={(event) => {
+                if (!event.currentTarget.open) {
+                  setPrintOptionsOpen(false)
+                }
+              }}
+            >
               <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] [&::-webkit-details-marker]:hidden">
                 {en.planner.actions}
               </summary>
@@ -334,6 +394,39 @@ export function PlannerPage() {
                 >
                   {en.planner.clearWeek}
                 </button>
+                <button
+                  type="button"
+                  aria-expanded={printOptionsOpen}
+                  aria-controls="planner-print-options"
+                  onClick={() => setPrintOptionsOpen((open) => !open)}
+                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                >
+                  {en.planner.print}
+                </button>
+                {printOptionsOpen && (
+                  <div
+                    id="planner-print-options"
+                    role="group"
+                    aria-label={en.planner.printOptions}
+                    className="ml-2 border-l border-slate-200 pl-2"
+                  >
+                    {(['adults', 'daughter', 'both'] as const).map(
+                      (selection) => (
+                        <button
+                          key={selection}
+                          type="button"
+                          disabled={!settingsReady || actionBusy}
+                          onClick={() => void printWeek(selection)}
+                          className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-50"
+                        >
+                          {selection === 'both'
+                            ? en.planner.both
+                            : getPlanLabel(selection)}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                )}
               </div>
             </details>
           </div>
@@ -520,6 +613,15 @@ export function PlannerPage() {
           key={clearedEntries.map((entry) => entry.id).join(',')}
           entries={clearedEntries}
           onDismiss={dismissClearedEntries}
+        />
+      )}
+      {printRequest && (
+        <PrintView
+          plans={printRequest.plans}
+          weekStart={printRequest.weekStart}
+          weekLabel={printRequest.weekLabel}
+          locale={locale}
+          onAfterPrint={handleAfterPrint}
         />
       )}
     </section>
