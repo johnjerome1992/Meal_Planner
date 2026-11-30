@@ -1,11 +1,24 @@
-import { HashRouter } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AppLayout } from './components/AppLayout'
+import { MealsPage } from './features/meals/MealsPage'
+import { PantryPage } from './features/pantry/PantryPage'
+import { PlannerPage } from './features/planner/PlannerPage'
+import { SettingsPage } from './features/settings/SettingsPage'
+import { ToBuyPage } from './features/tobuy/ToBuyPage'
 
 function App() {
   return (
     <HashRouter>
-      <main className="flex min-h-screen items-center justify-center">
-        <h1 className="text-3xl font-bold">Family Meal Planner</h1>
-      </main>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<PlannerPage />} />
+          <Route path="meals" element={<MealsPage />} />
+          <Route path="pantry" element={<PantryPage />} />
+          <Route path="to-buy" element={<ToBuyPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
     </HashRouter>
   )
 }

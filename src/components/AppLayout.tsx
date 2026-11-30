@@ -1,0 +1,148 @@
+import { Link, NavLink, Outlet } from 'react-router-dom'
+import { en } from '../i18n/en'
+
+const primaryNavigation = [
+  { to: '/', label: en.navigation.planner },
+  { to: '/meals', label: en.navigation.meals },
+  { to: '/pantry', label: en.navigation.pantry },
+  { to: '/to-buy', label: en.navigation.toBuy, showCount: true },
+] as const
+
+function PrimaryNavigationLink({
+  to,
+  label,
+  showCount = false,
+  mobile = false,
+}: {
+  to: string
+  label: string
+  showCount?: boolean
+  mobile?: boolean
+}) {
+  return (
+    <NavLink
+      to={to}
+      end={to === '/'}
+      className={({ isActive }) =>
+        [
+          'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
+          mobile ? 'flex-1 px-1 text-xs sm:text-sm' : 'px-3 text-sm',
+          isActive
+            ? 'bg-[#eaf1e9] text-[#355d3d]'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+        ].join(' ')
+      }
+    >
+      <span>{label}</span>
+      {showCount && (
+        <span
+          aria-hidden="true"
+          className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#eaf1e9] px-1.5 py-0.5 text-[0.7rem] font-semibold leading-none text-[#355d3d]"
+        >
+          0
+        </span>
+      )}
+    </NavLink>
+  )
+}
+
+function SettingsLink() {
+  return (
+    <NavLink
+      to="/settings"
+      aria-label={en.navigation.settings}
+      title={en.navigation.settings}
+      className={({ isActive }) =>
+        [
+          'inline-flex size-11 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
+          isActive
+            ? 'bg-[#eaf1e9] text-[#355d3d]'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+        ].join(' ')
+      }
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        className="size-5"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"
+        />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.55 2.55l-.1-.1a1.8 1.8 0 0 0-3.06 1.27v.28a1.8 1.8 0 1 1-3.6 0v-.15a1.8 1.8 0 0 0-3.07-1.27l-.1.1a1.8 1.8 0 1 1-2.55-2.55l.1-.1a1.8 1.8 0 0 0-1.27-3.06h-.28a1.8 1.8 0 1 1 0-3.6h.15a1.8 1.8 0 0 0 1.27-3.07l-.1-.1a1.8 1.8 0 1 1 2.55-2.55l.1.1a1.8 1.8 0 0 0 3.06-1.27v-.28a1.8 1.8 0 1 1 3.6 0v.15a1.8 1.8 0 0 0 3.07 1.27l.1-.1a1.8 1.8 0 1 1 2.55 2.55l-.1.1a1.8 1.8 0 0 0 1.27 3.06h.28a1.8 1.8 0 1 1 0 3.6h-.15A1.8 1.8 0 0 0 19.4 15Z"
+        />
+      </svg>
+    </NavLink>
+  )
+}
+
+export function AppLayout() {
+  return (
+    <div className="flex min-h-screen flex-col">
+      <a
+        href="#main-content"
+        className="sr-only z-20 rounded-md bg-white px-4 py-3 text-[#355d3d] focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:outline-2 focus:outline-offset-2 focus:outline-[#426d4c]"
+      >
+        {en.accessibility.skipToContent}
+      </a>
+
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <Link
+            to="/"
+            className="inline-flex min-h-11 items-center gap-3 rounded-lg text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+          >
+            <span
+              aria-hidden="true"
+              className="grid size-9 place-items-center rounded-xl bg-[#eaf1e9] text-[#426d4c]"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" className="size-5">
+                <path d="M19.6 4.4c-6.1.1-10.1 1.8-12.2 5.1-1.4 2.2-1.3 4.5-.7 6.1l-2.1 2.1a1 1 0 0 0 1.4 1.4l2.1-2.1c1.7.6 4 .7 6.1-.7 3.3-2.1 5-6.1 5.1-12.2a.7.7 0 0 0-.7-.7Zm-5.8 8.9a7.1 7.1 0 0 1-3.8 1.4l6.1-6.1a7.1 7.1 0 0 1-2.3 4.7Z" />
+              </svg>
+            </span>
+            <span className="text-base font-semibold tracking-tight sm:text-lg">
+              {en.appName}
+            </span>
+          </Link>
+
+          <nav
+            aria-label={en.accessibility.primaryNavigation}
+            className="hidden items-center gap-1 md:flex"
+          >
+            {primaryNavigation.map((item) => (
+              <PrimaryNavigationLink key={item.to} {...item} />
+            ))}
+          </nav>
+
+          <SettingsLink />
+        </div>
+      </header>
+
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-10 lg:px-8"
+      >
+        <Outlet />
+      </main>
+
+      <nav
+        aria-label={en.accessibility.mobileNavigation}
+        className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur md:hidden"
+      >
+        <div className="mx-auto flex max-w-lg items-center justify-between gap-1">
+          {primaryNavigation.map((item) => (
+            <PrimaryNavigationLink key={item.to} {...item} mobile />
+          ))}
+        </div>
+      </nav>
+    </div>
+  )
+}
