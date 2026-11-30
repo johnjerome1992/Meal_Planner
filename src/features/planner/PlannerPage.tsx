@@ -10,6 +10,7 @@ import {
   subtractWeeks,
 } from '../../lib/dates'
 import { en } from '../../i18n/en'
+import { DayView } from './DayView'
 import { WeekGrid } from './WeekGrid'
 
 function getPlanLabel(plan: PlanType): string {
@@ -224,6 +225,12 @@ export function PlannerPage() {
         {weekLabel}
       </p>
 
+      <DayView
+        weekStart={weekStart}
+        plan={selectedPlan}
+        locale={locale}
+        entries={entries ?? []}
+      />
       <WeekGrid
         weekStart={weekStart}
         plan={selectedPlan}

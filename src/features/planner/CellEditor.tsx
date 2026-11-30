@@ -16,6 +16,7 @@ export function CellEditor({
   slot,
   entry,
   anchor,
+  presentation = 'popover',
   onCancel,
   onSaved,
   onCleared,
@@ -25,7 +26,8 @@ export function CellEditor({
   plan: PlanType
   slot: MealSlot
   entry?: PlanEntry
-  anchor: PopoverAnchor
+  anchor?: PopoverAnchor
+  presentation?: 'popover' | 'bottomSheet'
   onCancel: () => void
   onSaved: () => void
   onCleared: (entry: PlanEntry) => void
@@ -36,11 +38,15 @@ export function CellEditor({
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
 
-  const top = Math.max(
-    8,
-    Math.min(anchor.bottom + 8, window.innerHeight - 360),
-  )
-  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - 376))
+  const isBottomSheet = presentation === 'bottomSheet'
+  const top =
+    !isBottomSheet && anchor
+      ? Math.max(8, Math.min(anchor.bottom + 8, window.innerHeight - 360))
+      : undefined
+  const left =
+    !isBottomSheet && anchor
+      ? Math.max(8, Math.min(anchor.left, window.innerWidth - 376))
+      : undefined
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,12 +119,17 @@ export function CellEditor({
     }
   }
 
-  return createPortal(
+  const editor = (
     <div
       role="dialog"
+      aria-modal={isBottomSheet || undefined}
       aria-labelledby="cell-editor-title"
-      className="fixed z-50 w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-slate-200 bg-white p-5 shadow-xl"
-      style={{ top, left }}
+      className={
+        isBottomSheet
+          ? 'bottom-sheet-enter max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white px-5 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl'
+          : 'fixed z-50 w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-slate-200 bg-white p-5 shadow-xl'
+      }
+      style={isBottomSheet ? undefined : { top, left }}
     >
       <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
         {entry ? en.editor.editTitle : en.editor.addTitle}
@@ -196,7 +207,24 @@ export function CellEditor({
           </button>
         </div>
       </form>
-    </div>,
+    </div>
+  )
+
+  return createPortal(
+    isBottomSheet ? (
+      <div
+        className="fixed inset-0 z-[60] flex items-end bg-slate-950/35 min-[900px]:hidden"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            onCancel()
+          }
+        }}
+      >
+        {editor}
+      </div>
+    ) : (
+      editor
+    ),
     document.body,
   )
 }

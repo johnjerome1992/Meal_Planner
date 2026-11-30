@@ -19,6 +19,10 @@ export const en = {
     weekGridLabel: 'Weekly meal plan',
     mealSlotHeading: 'Meal slot',
     emptyCell: 'Empty',
+    noMealPlanned: 'No meal planned',
+    daySelectorLabel: 'Choose a day in the week',
+    dayCardsLabel: 'Meals for the selected day',
+    swipeToChangeDays: 'Swipe left or right to change the selected day.',
     slots: {
       breakfast: 'Breakfast',
       lunch: 'Lunch',

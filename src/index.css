@@ -17,3 +17,22 @@ body {
   min-height: 100vh;
   margin: 0;
 }
+
+.bottom-sheet-enter {
+  animation: bottom-sheet-enter 150ms ease-out both;
+}
+
+@keyframes bottom-sheet-enter {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-sheet-enter {
+    animation: none;
+  }
+}

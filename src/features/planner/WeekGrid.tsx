@@ -1,18 +1,11 @@
 import { format, parseISO } from 'date-fns'
 import { useCallback, useRef, useState } from 'react'
-import { Toast } from '../../components/Toast'
-import { useRepositories } from '../../data/DataProvider'
 import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
 import { getWeekDays } from '../../lib/dates'
 import { en } from '../../i18n/en'
 import { CellEditor } from './CellEditor'
-
-const mealSlots: Array<{ slot: MealSlot; label: string }> = [
-  { slot: 'breakfast', label: en.planner.slots.breakfast },
-  { slot: 'lunch', label: en.planner.slots.lunch },
-  { slot: 'snack', label: en.planner.slots.snacks },
-  { slot: 'dinner', label: en.planner.slots.dinner },
-]
+import { mealSlots } from './mealSlots'
+import { PlanEntryUndoToast } from './PlanEntryUndoToast'
 
 type EditingCell = {
   date: string
@@ -35,10 +28,8 @@ export function WeekGrid({
   locale?: string
   entries: PlanEntry[]
 }) {
-  const { plans } = useRepositories()
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null)
   const [undoEntry, setUndoEntry] = useState<PlanEntry | null>(null)
-  const [undoError, setUndoError] = useState(false)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const days = getWeekDays(weekStart)
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -61,7 +52,6 @@ export function WeekGrid({
 
   const handleCleared = useCallback((entry: PlanEntry) => {
     setEditingCell(null)
-    setUndoError(false)
     setUndoEntry(entry)
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
@@ -69,31 +59,6 @@ export function WeekGrid({
   const dismissUndo = useCallback(() => {
     setUndoEntry(null)
   }, [])
-
-  const dismissUndoError = useCallback(() => {
-    setUndoError(false)
-  }, [])
-
-  const undoClear = useCallback(async () => {
-    if (!undoEntry) {
-      return
-    }
-
-    const timestamp = new Date().toISOString()
-    try {
-      await plans.upsertEntry({
-        ...undoEntry,
-        id: globalThis.crypto.randomUUID(),
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        deleted: false,
-      })
-      setUndoEntry(null)
-    } catch {
-      setUndoEntry(null)
-      setUndoError(true)
-    }
-  }, [plans, undoEntry])
 
   return (
     <>
@@ -231,19 +196,10 @@ export function WeekGrid({
       </div>
 
       {undoEntry && (
-        <Toast
+        <PlanEntryUndoToast
           key={undoEntry.id}
-          message={en.toast.entryCleared}
-          actionLabel={en.toast.undo}
-          onAction={() => void undoClear()}
+          entry={undoEntry}
           onDismiss={dismissUndo}
-        />
-      )}
-      {undoError && (
-        <Toast
-          message={en.toast.undoError}
-          role="alert"
-          onDismiss={dismissUndoError}
         />
       )}
     </>
