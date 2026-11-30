@@ -107,12 +107,40 @@ export function PlannerPage() {
     }
   }
 
-  function closeActionsMenu() {
+  const closeActionsMenu = useCallback(() => {
     setPrintOptionsOpen(false)
     if (actionsMenuRef.current) {
       actionsMenuRef.current.open = false
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    const closeOnOutsideInteraction = (event: Event) => {
+      const menu = actionsMenuRef.current
+      if (
+        menu?.open &&
+        event.target instanceof Node &&
+        !menu.contains(event.target)
+      ) {
+        closeActionsMenu()
+      }
+    }
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && actionsMenuRef.current?.open) {
+        closeActionsMenu()
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideInteraction)
+    document.addEventListener('focusin', closeOnOutsideInteraction)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideInteraction)
+      document.removeEventListener('focusin', closeOnOutsideInteraction)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [closeActionsMenu])
 
   async function copyLastWeek() {
     closeActionsMenu()

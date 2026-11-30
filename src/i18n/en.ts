@@ -93,6 +93,45 @@ export const en = {
     clearWeekError: 'This week could not be cleared.',
     weekUndoError: 'The week could not be restored.',
   },
+  settings: {
+    loadError: 'Settings could not be loaded.',
+    weekStartTitle: 'Week starts on',
+    weekStartDescription:
+      'Choose which day begins each week. The Planner uses this setting immediately.',
+    weekStartLabel: 'First day of the week',
+    monday: 'Monday',
+    sunday: 'Sunday',
+    weekStartSaved: 'Week start preference saved.',
+    weekStartSaveError: 'The week start preference could not be saved.',
+    backupTitle: 'Data backup',
+    backupDescription:
+      'Export your data to move it to another browser or device, or import a previous backup.',
+    exportButton: 'Export data (JSON)',
+    exporting: 'Exporting…',
+    exportSuccess: 'Backup downloaded.',
+    exportError: 'Data could not be exported.',
+    chooseBackupFile: 'Choose backup file',
+    selectedFile: (name: string) => `Selected file: ${name}`,
+    importButton: 'Import data',
+    importTitle: 'Import backup?',
+    importConfirmation: (name: string) =>
+      `Import “${name}”? Choose how to apply the backup.`,
+    replaceDescription:
+      'Replace deletes all current meals, pantry items, plans, and settings before importing.',
+    mergeDescription:
+      'Merge keeps records not in the backup and adds or updates records by ID. Backup settings replace current settings.',
+    replace: 'Replace',
+    merge: 'Merge',
+    importing: 'Importing…',
+    cancel: 'Cancel',
+    importReplaceSuccess: 'Backup imported. Current data was replaced.',
+    importMergeSuccess: 'Backup imported and merged with current data.',
+    importError: 'The backup could not be imported.',
+    aboutTitle: 'About',
+    appVersion: 'App version',
+    installHint:
+      'If your browser offers an Install app option in the address bar or menu, choose it to add the planner to your device.',
+  },
   meals: {
     loading: 'Loading meals…',
     browseMeals: 'Browse meals',
