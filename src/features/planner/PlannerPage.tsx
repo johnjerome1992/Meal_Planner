@@ -2,49 +2,22 @@ import { useEffect, useState } from 'react'
 import { PageTitle } from '../../components/PageTitle'
 import { useRepositories } from '../../data/DataProvider'
 import { useWeekEntries } from '../../data/hooks'
-import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
+import type { PlanType } from '../../types/models'
 import {
   addWeeks,
   formatWeekRange,
-  getWeekDays,
   getWeekStart,
   subtractWeeks,
 } from '../../lib/dates'
 import { en } from '../../i18n/en'
 import { WeekGrid } from './WeekGrid'
 
-const sampleEntries: Array<{
-  dayOffset: number
-  slot: MealSlot
-  title: string
-  details: string
-}> = [
-  {
-    dayOffset: 0,
-    slot: 'breakfast',
-    title: en.planner.sampleMeals.breakfast,
-    details: en.planner.sampleMeals.breakfastDetails,
-  },
-  {
-    dayOffset: 2,
-    slot: 'lunch',
-    title: en.planner.sampleMeals.lunch,
-    details: en.planner.sampleMeals.lunchDetails,
-  },
-  {
-    dayOffset: 4,
-    slot: 'dinner',
-    title: en.planner.sampleMeals.dinner,
-    details: en.planner.sampleMeals.dinnerDetails,
-  },
-]
-
 function getPlanLabel(plan: PlanType): string {
   return plan === 'adults' ? en.planner.adults : en.planner.daughter
 }
 
 export function PlannerPage() {
-  const { plans, settings } = useRepositories()
+  const { settings } = useRepositories()
   const [selectedPlan, setSelectedPlan] = useState<PlanType>('adults')
   const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>(1)
   const [locale, setLocale] = useState('en')
@@ -54,9 +27,6 @@ export function PlannerPage() {
   const [settingsReady, setSettingsReady] = useState(false)
   const [savingPlan, setSavingPlan] = useState(false)
   const [settingsError, setSettingsError] = useState<string>()
-  const [addingSamples, setAddingSamples] = useState(false)
-  const [sampleMessage, setSampleMessage] = useState<string>()
-  const [sampleMessageIsError, setSampleMessageIsError] = useState(false)
   const entries = useWeekEntries(weekStart, selectedPlan)
 
   useEffect(() => {
@@ -115,55 +85,6 @@ export function PlannerPage() {
   function chooseDate(date: string) {
     if (date) {
       setWeekStart(getWeekStart(date, weekStartsOn))
-    }
-  }
-
-  async function insertSampleEntries() {
-    if (!entries || addingSamples) {
-      return
-    }
-
-    setSampleMessage(undefined)
-    const days = getWeekDays(weekStart)
-    const occupiedCells = new Set(
-      entries.map((entry) => `${entry.date}|${entry.slot}`),
-    )
-    const missingEntries = sampleEntries.filter(
-      ({ dayOffset, slot }) =>
-        !occupiedCells.has(`${days[dayOffset]}|${slot}`),
-    )
-
-    if (missingEntries.length === 0) {
-      setSampleMessage(en.planner.sampleEntriesAlreadyPresent)
-      setSampleMessageIsError(false)
-      return
-    }
-
-    setAddingSamples(true)
-    try {
-      const timestamp = new Date().toISOString()
-      const entriesToInsert: PlanEntry[] = missingEntries.map(
-        ({ dayOffset, ...sample }) => ({
-          id: globalThis.crypto.randomUUID(),
-          weekStart,
-          date: days[dayOffset],
-          plan: selectedPlan,
-          slot: sample.slot,
-          title: sample.title,
-          details: sample.details,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-          deleted: false,
-        }),
-      )
-      await Promise.all(entriesToInsert.map((entry) => plans.upsertEntry(entry)))
-      setSampleMessage(en.planner.sampleEntriesAdded)
-      setSampleMessageIsError(false)
-    } catch {
-      setSampleMessage(en.planner.sampleEntriesError)
-      setSampleMessageIsError(true)
-    } finally {
-      setAddingSamples(false)
     }
   }
 
@@ -303,33 +224,9 @@ export function PlannerPage() {
         {weekLabel}
       </p>
 
-      {import.meta.env.DEV && (
-        <div className="mt-4 hidden items-center gap-3 min-[900px]:flex">
-          <button
-            type="button"
-            disabled={!entries || addingSamples}
-            onClick={() => void insertSampleEntries()}
-            className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60"
-          >
-            {en.planner.addSampleEntries}
-          </button>
-          {sampleMessage && (
-            <p
-              role={sampleMessageIsError ? 'alert' : 'status'}
-              className={
-                sampleMessageIsError
-                  ? 'text-sm text-red-700'
-                  : 'text-sm text-slate-600'
-              }
-            >
-              {sampleMessage}
-            </p>
-          )}
-        </div>
-      )}
-
       <WeekGrid
         weekStart={weekStart}
+        plan={selectedPlan}
         locale={locale}
         entries={entries ?? []}
       />
