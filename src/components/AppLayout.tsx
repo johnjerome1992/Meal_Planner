@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { usePantryItems } from '../data/hooks'
 import { en } from '../i18n/en'
 
 const primaryNavigation = [
@@ -12,17 +13,22 @@ function PrimaryNavigationLink({
   to,
   label,
   showCount = false,
+  toBuyCount = 0,
   mobile = false,
 }: {
   to: string
   label: string
   showCount?: boolean
+  toBuyCount?: number
   mobile?: boolean
 }) {
   return (
     <NavLink
       to={to}
       end={to === '/'}
+      aria-label={
+        showCount ? en.toBuy.navigationCount(toBuyCount) : undefined
+      }
       className={({ isActive }) =>
         [
           'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
@@ -39,7 +45,7 @@ function PrimaryNavigationLink({
           aria-hidden="true"
           className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#eaf1e9] px-1.5 py-0.5 text-[0.7rem] font-semibold leading-none text-[#355d3d]"
         >
-          0
+          {toBuyCount}
         </span>
       )}
     </NavLink>
@@ -85,6 +91,10 @@ function SettingsLink() {
 }
 
 export function AppLayout() {
+  const pantryItems = usePantryItems()
+  const toBuyCount =
+    pantryItems?.filter((item) => item.needsToBuy).length ?? 0
+
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -118,7 +128,15 @@ export function AppLayout() {
             className="hidden items-center gap-1 md:flex"
           >
             {primaryNavigation.map((item) => (
-              <PrimaryNavigationLink key={item.to} {...item} />
+              <PrimaryNavigationLink
+                key={item.to}
+                {...item}
+                toBuyCount={
+                  'showCount' in item && item.showCount
+                    ? toBuyCount
+                    : undefined
+                }
+              />
             ))}
           </nav>
 
@@ -139,7 +157,16 @@ export function AppLayout() {
       >
         <div className="mx-auto flex max-w-lg items-center justify-between gap-1">
           {primaryNavigation.map((item) => (
-            <PrimaryNavigationLink key={item.to} {...item} mobile />
+            <PrimaryNavigationLink
+              key={item.to}
+              {...item}
+              toBuyCount={
+                'showCount' in item && item.showCount
+                  ? toBuyCount
+                  : undefined
+              }
+              mobile
+            />
           ))}
         </div>
       </nav>
