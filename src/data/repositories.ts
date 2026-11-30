@@ -1,2 +1,45 @@
-// Placeholder for repository interfaces.
-export {}
+import type {
+  AppSettings,
+  Meal,
+  PantryItem,
+  PlanEntry,
+  PlanType,
+} from '../types/models'
+
+export interface MealRepository {
+  list(): Promise<Meal[]>
+  get(id: string): Promise<Meal | undefined>
+  upsert(meal: Meal): Promise<void>
+  remove(id: string): Promise<void>
+  findByName(name: string): Promise<Meal | undefined>
+}
+
+export interface PantryRepository {
+  list(): Promise<PantryItem[]>
+  upsert(item: PantryItem): Promise<void>
+  remove(id: string): Promise<void>
+}
+
+export interface PlanRepository {
+  getWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]>
+  upsertEntry(entry: PlanEntry): Promise<void>
+  removeEntry(id: string): Promise<void>
+  copyWeek(
+    fromWeekStart: string,
+    toWeekStart: string,
+    plan: PlanType,
+    mode: 'replace' | 'fill_empty',
+  ): Promise<void>
+}
+
+export interface SettingsRepository {
+  get(): Promise<AppSettings>
+  update(patch: Partial<AppSettings>): Promise<void>
+}
+
+export interface Repositories {
+  meals: MealRepository
+  pantry: PantryRepository
+  plans: PlanRepository
+  settings: SettingsRepository
+}
