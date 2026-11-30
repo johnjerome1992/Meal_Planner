@@ -16,23 +16,29 @@ export class DexiePlanRepository implements PlanRepository {
   }
 
   async upsertEntry(entry: PlanEntry): Promise<void> {
-    await this.database.transaction('rw', this.database.planEntries, async () => {
-      const updatedAt = new Date().toISOString()
-      const previous = await this.database.planEntries.get(entry.id)
-      const occupants = await this.database.planEntries
-        .where('[date+plan+slot]')
-        .equals([entry.date, entry.plan, entry.slot])
-        .filter((candidate) => !candidate.deleted && candidate.id !== entry.id)
-        .toArray()
+    await this.database.transaction(
+      'rw',
+      this.database.planEntries,
+      this.database.meals,
+      async () => {
+        const updatedAt = new Date().toISOString()
+        const previous = await this.database.planEntries.get(entry.id)
+        const occupants = await this.database.planEntries
+          .where('[date+plan+slot]')
+          .equals([entry.date, entry.plan, entry.slot])
+          .filter((candidate) => !candidate.deleted && candidate.id !== entry.id)
+          .toArray()
 
-      for (const occupant of occupants) {
-        await this.database.planEntries.put(asSoftDeleted(occupant, updatedAt))
-      }
+        for (const occupant of occupants) {
+          await this.database.planEntries.put(asSoftDeleted(occupant, updatedAt))
+        }
 
-      await this.database.planEntries.put(
-        withRecordMetadata(entry, previous, updatedAt),
-      )
-    })
+        await this.database.planEntries.put(
+          withRecordMetadata(entry, previous, updatedAt),
+        )
+        await this.trackMealUsage(entry, previous, updatedAt)
+      },
+    )
   }
 
   async removeEntry(id: string): Promise<void> {
@@ -54,46 +60,75 @@ export class DexiePlanRepository implements PlanRepository {
       return
     }
 
-    await this.database.transaction('rw', this.database.planEntries, async () => {
-      const sourceEntries = await this.getWeek(fromWeekStart, plan)
-      const targetEntries = await this.getWeek(toWeekStart, plan)
-      const updatedAt = new Date().toISOString()
+    await this.database.transaction(
+      'rw',
+      this.database.planEntries,
+      this.database.meals,
+      async () => {
+        const sourceEntries = await this.getWeek(fromWeekStart, plan)
+        const targetEntries = await this.getWeek(toWeekStart, plan)
+        const updatedAt = new Date().toISOString()
 
-      if (mode === 'replace') {
-        for (const entry of targetEntries) {
-          await this.database.planEntries.put(asSoftDeleted(entry, updatedAt))
-        }
-      }
-
-      const filledCells = new Set(
-        mode === 'fill_empty'
-          ? targetEntries.map((entry) => this.cellKey(entry))
-          : [],
-      )
-      const dayOffset = differenceInCalendarDays(
-        parseISO(toWeekStart),
-        parseISO(fromWeekStart),
-      )
-
-      for (const entry of sourceEntries) {
-        const copiedEntry: PlanEntry = {
-          ...entry,
-          id: globalThis.crypto.randomUUID(),
-          weekStart: toWeekStart,
-          date: format(addDays(parseISO(entry.date), dayOffset), 'yyyy-MM-dd'),
-        }
-        if (
-          mode === 'fill_empty' &&
-          filledCells.has(this.cellKey(copiedEntry))
-        ) {
-          continue
+        if (mode === 'replace') {
+          for (const entry of targetEntries) {
+            await this.database.planEntries.put(asSoftDeleted(entry, updatedAt))
+          }
         }
 
-        await this.database.planEntries.put(
-          withRecordMetadata(copiedEntry, undefined, updatedAt),
+        const filledCells = new Set(
+          mode === 'fill_empty'
+            ? targetEntries.map((entry) => this.cellKey(entry))
+            : [],
         )
-        filledCells.add(this.cellKey(copiedEntry))
-      }
+        const dayOffset = differenceInCalendarDays(
+          parseISO(toWeekStart),
+          parseISO(fromWeekStart),
+        )
+
+        for (const entry of sourceEntries) {
+          const copiedEntry: PlanEntry = {
+            ...entry,
+            id: globalThis.crypto.randomUUID(),
+            weekStart: toWeekStart,
+            date: format(addDays(parseISO(entry.date), dayOffset), 'yyyy-MM-dd'),
+          }
+          if (
+            mode === 'fill_empty' &&
+            filledCells.has(this.cellKey(copiedEntry))
+          ) {
+            continue
+          }
+
+          await this.database.planEntries.put(
+            withRecordMetadata(copiedEntry, undefined, updatedAt),
+          )
+          await this.trackMealUsage(copiedEntry, undefined, updatedAt)
+          filledCells.add(this.cellKey(copiedEntry))
+        }
+      },
+    )
+  }
+
+  private async trackMealUsage(
+    entry: PlanEntry,
+    previous: PlanEntry | undefined,
+    updatedAt: string,
+  ): Promise<void> {
+    if (!entry.mealId) {
+      return
+    }
+
+    const meal = await this.database.meals.get(entry.mealId)
+    if (!meal || meal.deleted) {
+      return
+    }
+
+    const shouldIncrement = !previous || previous.mealId !== entry.mealId
+    await this.database.meals.put({
+      ...meal,
+      lastUsedAt: entry.date,
+      useCount: meal.useCount + Number(shouldIncrement),
+      updatedAt,
     })
   }
 

@@ -1,7 +1,9 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRepositories } from '../../data/DataProvider'
-import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
+import { useMeals } from '../../data/hooks'
+import { findOrCreateMeal } from '../../data/mealLibrary'
+import type { Meal, MealSlot, PlanEntry, PlanType } from '../../types/models'
 import { en } from '../../i18n/en'
 
 type PopoverAnchor = {
@@ -29,14 +31,29 @@ export function CellEditor({
   anchor?: PopoverAnchor
   presentation?: 'popover' | 'bottomSheet'
   onCancel: () => void
-  onSaved: () => void
+  onSaved: (addedMealName?: string) => void
   onCleared: (entry: PlanEntry) => void
 }) {
-  const { plans } = useRepositories()
+  const { meals, plans } = useRepositories()
+  const mealLibrary = useMeals() ?? []
   const [title, setTitle] = useState(entry?.title ?? '')
   const [details, setDetails] = useState(entry?.details ?? '')
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
+  const suggestions = useMemo(() => {
+    const query = title.trim().toLowerCase()
+    return mealLibrary
+      .filter((meal) => !query || meal.name.toLowerCase().includes(query))
+      .sort(
+        (first, second) =>
+          Number(second.favorite) - Number(first.favorite) ||
+          (second.lastUsedAt ?? '').localeCompare(first.lastUsedAt ?? '') ||
+          first.name.localeCompare(second.name),
+      )
+      .slice(0, 8)
+  }, [mealLibrary, title])
 
   const isBottomSheet = presentation === 'bottomSheet'
   const top =
@@ -69,6 +86,47 @@ export function CellEditor({
     }
   }
 
+  function chooseSuggestion(meal: Meal) {
+    setTitle(meal.name)
+    setActiveSuggestionIndex(-1)
+    setSuggestionsOpen(false)
+  }
+
+  function handleMealNameKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' && suggestions.length > 0) {
+      event.preventDefault()
+      setSuggestionsOpen(true)
+      setActiveSuggestionIndex((index) =>
+        index >= suggestions.length - 1 ? 0 : index + 1,
+      )
+      return
+    }
+    if (event.key === 'ArrowUp' && suggestions.length > 0) {
+      event.preventDefault()
+      setSuggestionsOpen(true)
+      setActiveSuggestionIndex((index) =>
+        index <= 0 ? suggestions.length - 1 : index - 1,
+      )
+      return
+    }
+    if (
+      event.key === 'Enter' &&
+      suggestionsOpen &&
+      activeSuggestionIndex >= 0
+    ) {
+      const suggestion = suggestions[activeSuggestionIndex]
+      if (suggestion) {
+        event.preventDefault()
+        chooseSuggestion(suggestion)
+        return
+      }
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void save()
+    }
+  }
+
   async function save() {
     if (saving) {
       return
@@ -82,21 +140,28 @@ export function CellEditor({
 
     setSaving(true)
     setError(undefined)
-    const timestamp = new Date().toISOString()
     try {
+      const { meal, created } = await findOrCreateMeal(
+        meals,
+        mealName,
+        plan,
+        slot,
+      )
+      const timestamp = new Date().toISOString()
       await plans.upsertEntry({
         id: entry?.id ?? globalThis.crypto.randomUUID(),
         weekStart,
         date,
         plan,
         slot,
+        mealId: meal.id,
         title: mealName,
         details: details.trim() || undefined,
         createdAt: entry?.createdAt ?? timestamp,
         updatedAt: timestamp,
         deleted: false,
       })
-      onSaved()
+      onSaved(created ? meal.name : undefined)
     } catch {
       setError(en.editor.saveError)
       setSaving(false)
@@ -146,16 +211,77 @@ export function CellEditor({
           >
             {en.editor.mealName}
           </label>
-          <input
-            id="cell-meal-name"
-            type="text"
-            autoComplete="off"
-            autoFocus
-            value={title}
-            onChange={(event) => setTitle(event.currentTarget.value)}
-            onKeyDown={handleFieldKeyDown}
-            className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-          />
+          <div className="relative">
+            <input
+              id="cell-meal-name"
+              type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={suggestionsOpen && suggestions.length > 0}
+              aria-controls={
+                suggestionsOpen && suggestions.length > 0
+                  ? 'cell-meal-suggestions'
+                  : undefined
+              }
+              aria-activedescendant={
+                suggestionsOpen &&
+                activeSuggestionIndex >= 0 &&
+                suggestions[activeSuggestionIndex]
+                  ? `cell-meal-suggestion-${activeSuggestionIndex}`
+                  : undefined
+              }
+              autoComplete="off"
+              autoFocus
+              value={title}
+              onFocus={() => setSuggestionsOpen(true)}
+              onBlur={() => setSuggestionsOpen(false)}
+              onChange={(event) => {
+                setTitle(event.currentTarget.value)
+                setActiveSuggestionIndex(-1)
+                setSuggestionsOpen(true)
+              }}
+              onKeyDown={handleMealNameKeyDown}
+              className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+            />
+            {suggestionsOpen && suggestions.length > 0 && (
+              <ul
+                id="cell-meal-suggestions"
+                role="listbox"
+                aria-label={en.meals.searchLabel}
+                className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+              >
+                {suggestions.map((meal, index) => (
+                  <li
+                    key={meal.id}
+                    id={`cell-meal-suggestion-${index}`}
+                    role="option"
+                    aria-selected={activeSuggestionIndex === index}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActiveSuggestionIndex(index)}
+                    onClick={() => chooseSuggestion(meal)}
+                    className={[
+                      'cursor-pointer px-3 py-2 text-sm text-slate-800',
+                      activeSuggestionIndex === index
+                        ? 'bg-[#eef4ed]'
+                        : 'hover:bg-slate-50',
+                    ].join(' ')}
+                  >
+                    <span className="block font-medium">{meal.name}</span>
+                    {(meal.favorite || meal.lastUsedAt) && (
+                      <span className="mt-0.5 block text-xs text-slate-500">
+                        {[
+                          meal.favorite ? en.meals.favoritesFilter : '',
+                          meal.lastUsedAt ? en.meals.sortRecent : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
 
         <div>

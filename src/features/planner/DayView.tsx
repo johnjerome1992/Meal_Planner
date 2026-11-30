@@ -9,6 +9,7 @@ import {
 import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
 import { en } from '../../i18n/en'
 import { getWeekDays } from '../../lib/dates'
+import { Toast } from '../../components/Toast'
 import { CellEditor } from './CellEditor'
 import { mealSlots } from './mealSlots'
 import { PlanEntryUndoToast } from './PlanEntryUndoToast'
@@ -31,6 +32,7 @@ export function DayView({
   )
   const [editingSlot, setEditingSlot] = useState<MealSlot | null>(null)
   const [undoEntry, setUndoEntry] = useState<PlanEntry | null>(null)
+  const [addedMealName, setAddedMealName] = useState<string>()
   const touchStartX = useRef<number | null>(null)
   const cardTriggerRef = useRef<HTMLButtonElement | null>(null)
   const weekdayFormatter = new Intl.DateTimeFormat(locale, {
@@ -53,14 +55,28 @@ export function DayView({
     window.requestAnimationFrame(() => cardTriggerRef.current?.focus())
   }, [])
 
+  const handleSaved = useCallback((name?: string) => {
+    setEditingSlot(null)
+    if (name) {
+      setUndoEntry(null)
+      setAddedMealName(name)
+    }
+    window.requestAnimationFrame(() => cardTriggerRef.current?.focus())
+  }, [])
+
   const handleCleared = useCallback((entry: PlanEntry) => {
     setEditingSlot(null)
     setUndoEntry(entry)
+    setAddedMealName(undefined)
     window.requestAnimationFrame(() => cardTriggerRef.current?.focus())
   }, [])
 
   const dismissUndo = useCallback(() => {
     setUndoEntry(null)
+  }, [])
+
+  const dismissAddedMeal = useCallback(() => {
+    setAddedMealName(undefined)
   }, [])
 
   function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
@@ -199,7 +215,7 @@ export function DayView({
           entry={editingEntry}
           presentation="bottomSheet"
           onCancel={closeEditor}
-          onSaved={closeEditor}
+          onSaved={handleSaved}
           onCleared={handleCleared}
         />
       )}
@@ -209,6 +225,13 @@ export function DayView({
           key={undoEntry.id}
           entry={undoEntry}
           onDismiss={dismissUndo}
+        />
+      )}
+      {addedMealName && (
+        <Toast
+          key={addedMealName}
+          message={en.meals.addedToLibrary(addedMealName)}
+          onDismiss={dismissAddedMeal}
         />
       )}
     </div>

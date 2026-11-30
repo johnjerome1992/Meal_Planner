@@ -1,6 +1,7 @@
 import { format, parseISO } from 'date-fns'
 import { useCallback, useRef, useState } from 'react'
 import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
+import { Toast } from '../../components/Toast'
 import { getWeekDays } from '../../lib/dates'
 import { en } from '../../i18n/en'
 import { CellEditor } from './CellEditor'
@@ -30,6 +31,7 @@ export function WeekGrid({
 }) {
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null)
   const [undoEntry, setUndoEntry] = useState<PlanEntry | null>(null)
+  const [addedMealName, setAddedMealName] = useState<string>()
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const days = getWeekDays(weekStart)
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -50,14 +52,28 @@ export function WeekGrid({
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
+  const handleSaved = useCallback((name?: string) => {
+    setEditingCell(null)
+    if (name) {
+      setUndoEntry(null)
+      setAddedMealName(name)
+    }
+    window.requestAnimationFrame(() => triggerRef.current?.focus())
+  }, [])
+
   const handleCleared = useCallback((entry: PlanEntry) => {
     setEditingCell(null)
     setUndoEntry(entry)
+    setAddedMealName(undefined)
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
   const dismissUndo = useCallback(() => {
     setUndoEntry(null)
+  }, [])
+
+  const dismissAddedMeal = useCallback(() => {
+    setAddedMealName(undefined)
   }, [])
 
   return (
@@ -182,7 +198,7 @@ export function WeekGrid({
                           entry={entry}
                           anchor={editingCell.anchor}
                           onCancel={closeEditor}
-                          onSaved={closeEditor}
+                          onSaved={handleSaved}
                           onCleared={handleCleared}
                         />
                       )}
@@ -200,6 +216,13 @@ export function WeekGrid({
           key={undoEntry.id}
           entry={undoEntry}
           onDismiss={dismissUndo}
+        />
+      )}
+      {addedMealName && (
+        <Toast
+          key={addedMealName}
+          message={en.meals.addedToLibrary(addedMealName)}
+          onDismiss={dismissAddedMeal}
         />
       )}
     </>

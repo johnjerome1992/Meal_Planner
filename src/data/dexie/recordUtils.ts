@@ -9,7 +9,7 @@ export function withRecordMetadata<T extends BaseRecord>(
     ...record,
     createdAt: previous?.createdAt ?? updatedAt,
     updatedAt,
-    deleted: previous?.deleted ?? false,
+    deleted: false,
   }
 }
 

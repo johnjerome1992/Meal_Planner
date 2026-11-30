@@ -96,6 +96,14 @@ describe('DexieMealRepository', () => {
     expect(await repository.get('meal-1')).toBeUndefined()
     expect(await repository.list()).toEqual([])
     expect((await database.meals.get('meal-1'))?.deleted).toBe(true)
+
+    await repository.upsert(
+      makeMeal({ id: 'meal-1', name: 'Pasta restored', deleted: false }),
+    )
+    expect(await repository.get('meal-1')).toMatchObject({
+      name: 'Pasta restored',
+      deleted: false,
+    })
   })
 
   it('finds active meals by name without case sensitivity', async () => {
@@ -181,6 +189,47 @@ describe('DexiePlanRepository', () => {
       { id: 'second', title: 'Toast' },
     ])
     expect((await database.planEntries.get('first'))?.deleted).toBe(true)
+  })
+
+  it('tracks meal usage on new and changed links but not unchanged updates', async () => {
+    const mealRepository = new DexieMealRepository(database)
+    const planRepository = new DexiePlanRepository(database)
+    await mealRepository.upsert(makeMeal({ id: 'meal-1', name: 'Pasta' }))
+    await mealRepository.upsert(makeMeal({ id: 'meal-2', name: 'Soup' }))
+
+    const entry = makePlanEntry({ mealId: 'meal-1' })
+    await planRepository.upsertEntry(entry)
+    expect(await mealRepository.get('meal-1')).toMatchObject({
+      lastUsedAt: entry.date,
+      useCount: 1,
+    })
+
+    await planRepository.upsertEntry({ ...entry, date: '2026-03-03' })
+    expect(await mealRepository.get('meal-1')).toMatchObject({
+      lastUsedAt: '2026-03-03',
+      useCount: 1,
+    })
+
+    await planRepository.upsertEntry({
+      ...entry,
+      date: '2026-03-04',
+      mealId: 'meal-2',
+    })
+    expect(await mealRepository.get('meal-2')).toMatchObject({
+      lastUsedAt: '2026-03-04',
+      useCount: 1,
+    })
+    expect(await mealRepository.get('meal-1')).toMatchObject({ useCount: 1 })
+
+    await planRepository.removeEntry(entry.id)
+    await planRepository.upsertEntry({
+      ...entry,
+      date: '2026-03-04',
+      mealId: 'meal-2',
+      deleted: false,
+    })
+    expect(await planRepository.getWeek('2026-03-02', 'adults')).toHaveLength(1)
+    expect(await mealRepository.get('meal-2')).toMatchObject({ useCount: 1 })
   })
 
   it('copies only into empty cells in fill_empty mode', async () => {

@@ -25,8 +25,6 @@ export function PlanEntryUndoToast({
     try {
       await plans.upsertEntry({
         ...entry,
-        id: globalThis.crypto.randomUUID(),
-        createdAt: timestamp,
         updatedAt: timestamp,
         deleted: false,
       })
