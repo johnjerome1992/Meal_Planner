@@ -1,10 +1,17 @@
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { useRepositories } from '../../data/DataProvider'
 import { useMeals } from '../../data/hooks'
 import { findOrCreateMeal } from '../../data/mealLibrary'
 import type { Meal, MealSlot, PlanEntry, PlanType } from '../../types/models'
 import { en } from '../../i18n/en'
+import { MealPickerPanel } from './MealPickerPanel'
 
 type PopoverAnchor = {
   bottom: number
@@ -22,6 +29,7 @@ export function CellEditor({
   onCancel,
   onSaved,
   onCleared,
+  onMealAdded,
 }: {
   date: string
   weekStart: string
@@ -33,6 +41,7 @@ export function CellEditor({
   onCancel: () => void
   onSaved: (addedMealName?: string) => void
   onCleared: (entry: PlanEntry) => void
+  onMealAdded: (name: string) => void
 }) {
   const { meals, plans } = useRepositories()
   const mealLibrary = useMeals() ?? []
@@ -42,6 +51,9 @@ export function CellEditor({
   const [saving, setSaving] = useState(false)
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
+  const [browseOpen, setBrowseOpen] = useState(false)
+  const mealNameInputRef = useRef<HTMLInputElement | null>(null)
+  const browseButtonRef = useRef<HTMLButtonElement | null>(null)
   const suggestions = useMemo(() => {
     const query = title.trim().toLowerCase()
     return mealLibrary
@@ -90,6 +102,23 @@ export function CellEditor({
     setTitle(meal.name)
     setActiveSuggestionIndex(-1)
     setSuggestionsOpen(false)
+  }
+
+  function closeMealPicker() {
+    setBrowseOpen(false)
+    window.requestAnimationFrame(() => browseButtonRef.current?.focus())
+  }
+
+  function chooseMealFromPicker(meal: Meal, created: boolean) {
+    setTitle(meal.name)
+    setDetails(meal.notes ?? '')
+    setActiveSuggestionIndex(-1)
+    setSuggestionsOpen(false)
+    setBrowseOpen(false)
+    if (created) {
+      onMealAdded(meal.name)
+    }
+    window.requestAnimationFrame(() => mealNameInputRef.current?.focus())
   }
 
   function handleMealNameKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -188,6 +217,7 @@ export function CellEditor({
     <div
       role="dialog"
       aria-modal={isBottomSheet || undefined}
+      aria-hidden={browseOpen || undefined}
       aria-labelledby="cell-editor-title"
       className={
         isBottomSheet
@@ -205,14 +235,28 @@ export function CellEditor({
         onKeyDown={handleKeyDown}
       >
         <div>
-          <label
-            htmlFor="cell-meal-name"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
-          >
-            {en.editor.mealName}
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="cell-meal-name"
+              className="block text-sm font-medium text-slate-700"
+            >
+              {en.editor.mealName}
+            </label>
+            <button
+              ref={browseButtonRef}
+              type="button"
+              onClick={() => {
+                setSuggestionsOpen(false)
+                setBrowseOpen(true)
+              }}
+              className="min-h-11 rounded-lg px-3 text-sm font-medium text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+            >
+              {en.meals.browseMeals}
+            </button>
+          </div>
           <div className="relative">
             <input
+              ref={mealNameInputRef}
               id="cell-meal-name"
               type="text"
               role="combobox"
@@ -337,20 +381,30 @@ export function CellEditor({
   )
 
   return createPortal(
-    isBottomSheet ? (
-      <div
-        className="fixed inset-0 z-[60] flex items-end bg-slate-950/35 min-[900px]:hidden"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) {
-            onCancel()
-          }
-        }}
-      >
-        {editor}
-      </div>
-    ) : (
-      editor
-    ),
+    <>
+      {isBottomSheet ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-end bg-slate-950/35 min-[900px]:hidden"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              onCancel()
+            }
+          }}
+        >
+          {editor}
+        </div>
+      ) : (
+        editor
+      )}
+      {browseOpen && (
+        <MealPickerPanel
+          plan={plan}
+          slot={slot}
+          onClose={closeMealPicker}
+          onSelect={chooseMealFromPicker}
+        />
+      )}
+    </>,
     document.body,
   )
 }

@@ -31,8 +31,24 @@ body {
   }
 }
 
+@media (min-width: 900px) {
+  .meal-picker-panel-enter {
+    animation: meal-picker-panel-enter 150ms ease-out both;
+  }
+}
+
+@keyframes meal-picker-panel-enter {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .bottom-sheet-enter {
+  .bottom-sheet-enter,
+  .meal-picker-panel-enter {
     animation: none;
   }
 }

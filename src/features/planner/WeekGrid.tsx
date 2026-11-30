@@ -61,6 +61,11 @@ export function WeekGrid({
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
+  const handleMealAdded = useCallback((name: string) => {
+    setUndoEntry(null)
+    setAddedMealName(name)
+  }, [])
+
   const handleCleared = useCallback((entry: PlanEntry) => {
     setEditingCell(null)
     setUndoEntry(entry)
@@ -200,6 +205,7 @@ export function WeekGrid({
                           onCancel={closeEditor}
                           onSaved={handleSaved}
                           onCleared={handleCleared}
+                          onMealAdded={handleMealAdded}
                         />
                       )}
                     </td>

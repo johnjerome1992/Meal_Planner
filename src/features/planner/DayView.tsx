@@ -64,6 +64,11 @@ export function DayView({
     window.requestAnimationFrame(() => cardTriggerRef.current?.focus())
   }, [])
 
+  const handleMealAdded = useCallback((name: string) => {
+    setUndoEntry(null)
+    setAddedMealName(name)
+  }, [])
+
   const handleCleared = useCallback((entry: PlanEntry) => {
     setEditingSlot(null)
     setUndoEntry(entry)
@@ -217,6 +222,7 @@ export function DayView({
           onCancel={closeEditor}
           onSaved={handleSaved}
           onCleared={handleCleared}
+          onMealAdded={handleMealAdded}
         />
       )}
 
