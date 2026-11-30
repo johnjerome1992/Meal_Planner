@@ -50,6 +50,21 @@ export class DexiePlanRepository implements PlanRepository {
     })
   }
 
+  async clearWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]> {
+    return this.database.transaction(
+      'rw',
+      this.database.planEntries,
+      async () => {
+        const entries = await this.getWeek(weekStart, plan)
+        const updatedAt = new Date().toISOString()
+        for (const entry of entries) {
+          await this.database.planEntries.put(asSoftDeleted(entry, updatedAt))
+        }
+        return entries
+      },
+    )
+  }
+
   async copyWeek(
     fromWeekStart: string,
     toWeekStart: string,

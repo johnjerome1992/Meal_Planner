@@ -24,6 +24,7 @@ export interface PlanRepository {
   getWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]>
   upsertEntry(entry: PlanEntry): Promise<void>
   removeEntry(id: string): Promise<void>
+  clearWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]>
   copyWeek(
     fromWeekStart: string,
     toWeekStart: string,

@@ -51,6 +51,7 @@ export function CellEditor({
   const [details, setDetails] = useState(entry?.details ?? '')
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
+  const [copyMessage, setCopyMessage] = useState<string>()
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
   const [browseOpen, setBrowseOpen] = useState(false)
@@ -162,6 +163,7 @@ export function CellEditor({
     setTitle(value)
     setAvailabilityError(undefined)
     setAvailabilityMessage(undefined)
+    setCopyMessage(undefined)
   }
 
   function closeMealPicker() {
@@ -245,6 +247,64 @@ export function CellEditor({
     }
   }
 
+  async function copyToOtherPlan() {
+    if (!entry || saving || !title.trim()) {
+      return
+    }
+
+    const destinationPlan: PlanType =
+      plan === 'adults' ? 'daughter' : 'adults'
+    const destinationLabel =
+      destinationPlan === 'adults' ? en.planner.adults : en.planner.daughter
+    setSaving(true)
+    setError(undefined)
+    setCopyMessage(undefined)
+    try {
+      const destinationEntries = await plans.getWeek(
+        weekStart,
+        destinationPlan,
+      )
+      const occupant = destinationEntries.find(
+        (candidate) =>
+          candidate.date === entry.date && candidate.slot === entry.slot,
+      )
+      if (
+        occupant &&
+        !window.confirm(en.editor.copyToPlanConfirm(destinationLabel))
+      ) {
+        return
+      }
+
+      const copiedTitle = title.trim()
+      const linkedMeal = mealLibrary.find(
+        (meal) => meal.name.toLowerCase() === copiedTitle.toLowerCase(),
+      )
+      const updatedAt = new Date().toISOString()
+      await plans.upsertEntry({
+        id: globalThis.crypto.randomUUID(),
+        weekStart,
+        date: entry.date,
+        plan: destinationPlan,
+        slot: entry.slot,
+        mealId:
+          linkedMeal?.id ??
+          (copiedTitle.toLowerCase() === entry.title.toLowerCase()
+            ? entry.mealId
+            : undefined),
+        title: copiedTitle,
+        details: details.trim() || undefined,
+        createdAt: updatedAt,
+        updatedAt,
+        deleted: false,
+      })
+      setCopyMessage(en.editor.copyToPlanSuccess(destinationLabel))
+    } catch {
+      setError(en.editor.copyToPlanError)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function save() {
     if (saving) {
       return
@@ -311,19 +371,19 @@ export function CellEditor({
       className={
         isBottomSheet
           ? 'bottom-sheet-enter max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white px-5 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl'
-            : 'fixed z-50 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl'
+          : 'fixed z-50 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl'
       }
       style={
-          isBottomSheet
-            ? undefined
-            : {
-                top,
-                left,
-                maxHeight:
-                  top === undefined
-                    ? undefined
-                    : `calc(100dvh - ${top + 8}px)`,
-              }
+        isBottomSheet
+          ? undefined
+          : {
+              top,
+              left,
+              maxHeight:
+                top === undefined
+                  ? undefined
+                  : `calc(100dvh - ${top + 8}px)`,
+            }
       }
     >
       <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
@@ -486,6 +546,18 @@ export function CellEditor({
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
+          {entry && (
+            <button
+              type="button"
+              disabled={saving || !title.trim()}
+              onClick={() => void copyToOtherPlan()}
+              className="hidden min-h-11 rounded-lg px-3 text-sm font-medium text-[#594873] hover:bg-[#f1edf6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-50 min-[900px]:inline-flex min-[900px]:items-center"
+            >
+              {en.editor.copyToPlan(
+                plan === 'adults' ? en.planner.daughter : en.planner.adults,
+              )}
+            </button>
+          )}
           <button
             type="button"
             disabled={!entry || saving}
@@ -510,6 +582,11 @@ export function CellEditor({
             {en.editor.save}
           </button>
         </div>
+        {copyMessage && (
+          <p role="status" className="text-sm text-[#355d3d]">
+            {copyMessage}
+          </p>
+        )}
       </form>
     </div>
   )

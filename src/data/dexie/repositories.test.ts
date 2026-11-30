@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { addDays, format, parseISO } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Meal, PantryItem, PlanEntry } from '../../types/models'
 import { MealPlannerDatabase } from './db'
@@ -232,6 +233,32 @@ describe('DexiePlanRepository', () => {
     expect(await mealRepository.get('meal-2')).toMatchObject({ useCount: 1 })
   })
 
+  it('soft deletes all active entries in a week and returns them for undo', async () => {
+    const repository = new DexiePlanRepository(database)
+    await repository.upsertEntry(makePlanEntry({ id: 'breakfast' }))
+    await repository.upsertEntry(
+      makePlanEntry({
+        id: 'dinner',
+        date: '2026-03-03',
+        slot: 'dinner',
+      }),
+    )
+    await repository.upsertEntry(
+      makePlanEntry({ id: 'daughter-entry', plan: 'daughter' }),
+    )
+
+    const cleared = await repository.clearWeek('2026-03-02', 'adults')
+
+    expect(cleared.map((entry) => entry.id).sort()).toEqual([
+      'breakfast',
+      'dinner',
+    ])
+    expect(await repository.getWeek('2026-03-02', 'adults')).toEqual([])
+    expect(await repository.getWeek('2026-03-02', 'daughter')).toHaveLength(1)
+    expect((await database.planEntries.get('breakfast'))?.deleted).toBe(true)
+    expect((await database.planEntries.get('dinner'))?.deleted).toBe(true)
+  })
+
   it('copies only into empty cells in fill_empty mode', async () => {
     const repository = new DexiePlanRepository(database)
     await repository.upsertEntry(
@@ -278,6 +305,9 @@ describe('DexiePlanRepository', () => {
         }),
       ]),
     )
+    expect(
+      copiedWeek.find((entry) => entry.title === 'Soup')?.date,
+    ).toBe(format(addDays(parseISO('2026-03-03'), 7), 'yyyy-MM-dd'))
   })
 
   it('soft deletes old target entries and copies the source in replace mode', async () => {
@@ -310,6 +340,11 @@ describe('DexiePlanRepository', () => {
         deleted: false,
       },
     ])
+    expect(
+      (await repository.getWeek('2026-03-09', 'adults')).find(
+        (entry) => entry.title === 'Porridge',
+      )?.date,
+    ).toBe(format(addDays(parseISO('2026-03-02'), 7), 'yyyy-MM-dd'))
   })
 })
 

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageTitle } from '../../components/PageTitle'
 import { useRepositories } from '../../data/DataProvider'
 import { useWeekEntries } from '../../data/hooks'
-import type { PlanType } from '../../types/models'
+import type { PlanEntry, PlanType } from '../../types/models'
 import {
   addWeeks,
   formatWeekRange,
@@ -12,13 +12,14 @@ import {
 import { en } from '../../i18n/en'
 import { DayView } from './DayView'
 import { WeekGrid } from './WeekGrid'
+import { WeekUndoToast } from './WeekUndoToast'
 
 function getPlanLabel(plan: PlanType): string {
   return plan === 'adults' ? en.planner.adults : en.planner.daughter
 }
 
 export function PlannerPage() {
-  const { settings } = useRepositories()
+  const { settings, plans } = useRepositories()
   const [selectedPlan, setSelectedPlan] = useState<PlanType>('adults')
   const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>(1)
   const [locale, setLocale] = useState('en')
@@ -28,7 +29,17 @@ export function PlannerPage() {
   const [settingsReady, setSettingsReady] = useState(false)
   const [savingPlan, setSavingPlan] = useState(false)
   const [settingsError, setSettingsError] = useState<string>()
+  const [actionError, setActionError] = useState<string>()
+  const [actionMessage, setActionMessage] = useState<string>()
+  const [actionBusy, setActionBusy] = useState(false)
+  const [copyChoiceOpen, setCopyChoiceOpen] = useState(false)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  const [clearedEntries, setClearedEntries] = useState<PlanEntry[] | null>(null)
+  const actionsMenuRef = useRef<HTMLDetailsElement | null>(null)
   const entries = useWeekEntries(weekStart, selectedPlan)
+  const dismissClearedEntries = useCallback(() => {
+    setClearedEntries(null)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -80,6 +91,107 @@ export function PlannerPage() {
       setSettingsError(en.planner.settingsSaveError)
     } finally {
       setSavingPlan(false)
+    }
+  }
+
+  function closeActionsMenu() {
+    if (actionsMenuRef.current) {
+      actionsMenuRef.current.open = false
+    }
+  }
+
+  async function copyLastWeek() {
+    closeActionsMenu()
+    if (actionBusy || entries === undefined) {
+      return
+    }
+
+    setActionError(undefined)
+    setActionMessage(undefined)
+    setActionBusy(true)
+    const previousWeekStart = subtractWeeks(weekStart)
+    try {
+      const previousEntries = await plans.getWeek(
+        previousWeekStart,
+        selectedPlan,
+      )
+      if (previousEntries.length === 0) {
+        setActionMessage(en.planner.noPreviousWeekEntries)
+        return
+      }
+
+      if (entries.length > 0) {
+        setCopyChoiceOpen(true)
+        return
+      }
+
+      await plans.copyWeek(
+        previousWeekStart,
+        weekStart,
+        selectedPlan,
+        'replace',
+      )
+      setActionMessage(en.planner.copyWeekSuccess)
+    } catch {
+      setActionError(en.planner.copyWeekError)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function applyCopyWeek(mode: 'replace' | 'fill_empty') {
+    if (actionBusy) {
+      return
+    }
+
+    setActionError(undefined)
+    setActionMessage(undefined)
+    setActionBusy(true)
+    try {
+      await plans.copyWeek(
+        subtractWeeks(weekStart),
+        weekStart,
+        selectedPlan,
+        mode,
+      )
+      setCopyChoiceOpen(false)
+      setActionMessage(en.planner.copyWeekSuccess)
+    } catch {
+      setActionError(en.planner.copyWeekError)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  function requestClearWeek() {
+    closeActionsMenu()
+    if (entries?.length) {
+      setActionError(undefined)
+      setActionMessage(undefined)
+      setClearConfirmOpen(true)
+    }
+  }
+
+  async function confirmClearWeek() {
+    if (actionBusy) {
+      return
+    }
+
+    setActionError(undefined)
+    setActionMessage(undefined)
+    setActionBusy(true)
+    try {
+      const removedEntries = await plans.clearWeek(weekStart, selectedPlan)
+      setClearConfirmOpen(false)
+      if (removedEntries.length > 0) {
+        setClearedEntries(removedEntries)
+      } else {
+        setActionMessage(en.planner.noEntriesToClear)
+      }
+    } catch {
+      setActionError(en.planner.clearWeekError)
+    } finally {
+      setActionBusy(false)
     }
   }
 
@@ -168,7 +280,7 @@ export function PlannerPage() {
             </button>
           </div>
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={!settingsReady}
@@ -188,9 +300,56 @@ export function PlannerPage() {
                 className="min-h-11 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
               />
             </label>
+            <details ref={actionsMenuRef} className="relative">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] [&::-webkit-details-marker]:hidden">
+                {en.planner.actions}
+              </summary>
+              <div
+                role="group"
+                aria-label={en.planner.actions}
+                className="absolute right-0 z-30 mt-1 min-w-56 rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+              >
+                <button
+                  type="button"
+                  disabled={
+                    !settingsReady ||
+                    entries === undefined ||
+                    actionBusy
+                  }
+                  onClick={() => void copyLastWeek()}
+                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-50"
+                >
+                  {en.planner.copyLastWeek}
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !settingsReady ||
+                    entries === undefined ||
+                    entries.length === 0 ||
+                    actionBusy
+                  }
+                  onClick={requestClearWeek}
+                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {en.planner.clearWeek}
+                </button>
+              </div>
+            </details>
           </div>
         </div>
       </div>
+
+      {actionError && (
+        <p role="alert" className="mt-4 text-sm font-medium text-red-700">
+          {actionError}
+        </p>
+      )}
+      {actionMessage && (
+        <p role="status" className="mt-4 text-sm text-[#355d3d]">
+          {actionMessage}
+        </p>
+      )}
 
       {settingsError && (
         <p role="alert" className="mt-4 text-sm font-medium text-red-700">
@@ -237,6 +396,132 @@ export function PlannerPage() {
         locale={locale}
         entries={entries ?? []}
       />
+
+      {copyChoiceOpen && (
+        <div
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/35 p-0 sm:items-center sm:p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !actionBusy) {
+              setCopyChoiceOpen(false)
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="copy-week-title"
+            aria-describedby="copy-week-description"
+            className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6"
+          >
+            <h2
+              id="copy-week-title"
+              className="text-lg font-semibold text-slate-900"
+            >
+              {en.planner.copyWeekTitle}
+            </h2>
+            <p
+              id="copy-week-description"
+              className="mt-2 text-sm leading-6 text-slate-600"
+            >
+              {en.planner.copyWeekChoice}
+            </p>
+            {actionError && (
+              <p role="alert" className="mt-3 text-sm font-medium text-red-700">
+                {actionError}
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setCopyChoiceOpen(false)}
+                className="min-h-11 rounded-lg px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+              >
+                {en.planner.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void applyCopyWeek('fill_empty')}
+                className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+              >
+                {en.planner.fillEmptyCells}
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void applyCopyWeek('replace')}
+                className="min-h-11 rounded-lg bg-[#426d4c] px-4 text-sm font-semibold text-white hover:bg-[#355d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+              >
+                {en.planner.replace}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {clearConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/35 p-0 sm:items-center sm:p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !actionBusy) {
+              setClearConfirmOpen(false)
+            }
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="clear-week-title"
+            aria-describedby="clear-week-description"
+            className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6"
+          >
+            <h2
+              id="clear-week-title"
+              className="text-lg font-semibold text-slate-900"
+            >
+              {en.planner.clearWeekTitle}
+            </h2>
+            <p
+              id="clear-week-description"
+              className="mt-2 text-sm leading-6 text-slate-600"
+            >
+              {en.planner.clearWeekConfirmation(weekLabel, planLabel)}
+            </p>
+            {actionError && (
+              <p role="alert" className="mt-3 text-sm font-medium text-red-700">
+                {actionError}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setClearConfirmOpen(false)}
+                className="min-h-11 rounded-lg px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+              >
+                {en.planner.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void confirmClearWeek()}
+                className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-60"
+              >
+                {en.planner.clearWeek}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {clearedEntries && clearedEntries.length > 0 && (
+        <WeekUndoToast
+          key={clearedEntries.map((entry) => entry.id).join(',')}
+          entries={clearedEntries}
+          onDismiss={dismissClearedEntries}
+        />
+      )}
     </section>
   )
 }

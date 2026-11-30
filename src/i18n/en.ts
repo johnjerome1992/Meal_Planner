@@ -69,6 +69,25 @@ export const en = {
     sundayHintAction: 'Go to next week',
     settingsLoadError: 'Planner settings could not be loaded.',
     settingsSaveError: 'Your plan choice could not be saved.',
+    actions: 'Actions',
+    copyLastWeek: "Copy last week's plan",
+    copyWeekTitle: 'Copy last week?',
+    copyWeekChoice:
+      'This week already has meals. Choose whether to replace them or only fill empty cells.',
+    replace: 'Replace',
+    fillEmptyCells: 'Only fill empty cells',
+    clearWeek: 'Clear week',
+    clearWeekTitle: 'Clear this week?',
+    clearWeekConfirmation: (week: string, plan: string) =>
+      `Remove all ${plan} meals for ${week}? You can undo this for 6 seconds.`,
+    cancel: 'Cancel',
+    copyWeekSuccess: "Last week's plan copied.",
+    noPreviousWeekEntries: "There are no meals in last week's plan to copy.",
+    copyWeekError: "Last week's plan could not be copied.",
+    weekCleared: 'Week cleared.',
+    noEntriesToClear: 'There are no meals to clear this week.',
+    clearWeekError: 'This week could not be cleared.',
+    weekUndoError: 'The week could not be restored.',
   },
   meals: {
     loading: 'Loading meals…',
@@ -215,6 +234,11 @@ export const en = {
       `${count} ${count === 1 ? 'ingredient added' : 'ingredients added'} to To Buy.`,
     missingAlreadyOnList: 'Missing ingredients are already on To Buy.',
     missingAddError: 'Some ingredients could not be added to To Buy.',
+    copyToPlan: (plan: string) => `Copy to ${plan} plan`,
+    copyToPlanSuccess: (plan: string) => `Copied to ${plan} plan.`,
+    copyToPlanError: 'The meal could not be copied to the other plan.',
+    copyToPlanConfirm: (plan: string) =>
+      `Replace the existing ${plan} meal for this date and slot?`,
   },
   toast: {
     entryCleared: 'Meal removed from this day.',
