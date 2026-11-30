@@ -55,6 +55,8 @@ export const en = {
     mealSlotHeading: 'Meal slot',
     emptyCell: 'Empty',
     noMealPlanned: 'No meal planned',
+    emptyWeek: 'No meals planned this week yet.',
+    addFirstMeal: 'Add your first meal',
     daySelectorLabel: 'Choose a day in the week',
     dayCardsLabel: 'Meals for the selected day',
     swipeToChangeDays: 'Swipe left or right to change the selected day.',

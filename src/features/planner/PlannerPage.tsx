@@ -237,38 +237,61 @@ export function PlannerPage() {
     }
   }
 
-  async function printWeek(selection: PrintSelection) {
-    closeActionsMenu()
-    if (actionBusy) {
-      return
+  const printWeek = useCallback(
+    async (selection: PrintSelection) => {
+      closeActionsMenu()
+      if (actionBusy) {
+        return
+      }
+
+      setActionError(undefined)
+      setActionMessage(undefined)
+      setActionBusy(true)
+      const requestedWeekStart = weekStart
+      const requestedWeekLabel = weekLabel
+      const requestedPlans: PlanType[] =
+        selection === 'both' ? ['adults', 'daughter'] : [selection]
+
+      try {
+        const printablePlans = await Promise.all(
+          requestedPlans.map(async (plan) => ({
+            plan,
+            entries: await plans.getWeek(requestedWeekStart, plan),
+          })),
+        )
+        setPrintRequest({
+          plans: printablePlans,
+          weekStart: requestedWeekStart,
+          weekLabel: requestedWeekLabel,
+        })
+      } catch {
+        setActionError(en.planner.printError)
+      } finally {
+        setActionBusy(false)
+      }
+    },
+    [actionBusy, closeActionsMenu, plans, selectedPlan, weekLabel, weekStart],
+  )
+
+  useEffect(() => {
+    function handlePrintShortcut(event: KeyboardEvent) {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== 'p'
+      ) {
+        return
+      }
+
+      event.preventDefault()
+      if (!settingsReady || actionBusy || printRequest) {
+        return
+      }
+      void printWeek(selectedPlan)
     }
 
-    setActionError(undefined)
-    setActionMessage(undefined)
-    setActionBusy(true)
-    const requestedWeekStart = weekStart
-    const requestedWeekLabel = weekLabel
-    const requestedPlans: PlanType[] =
-      selection === 'both' ? ['adults', 'daughter'] : [selection]
-
-    try {
-      const printablePlans = await Promise.all(
-        requestedPlans.map(async (plan) => ({
-          plan,
-          entries: await plans.getWeek(requestedWeekStart, plan),
-        })),
-      )
-      setPrintRequest({
-        plans: printablePlans,
-        weekStart: requestedWeekStart,
-        weekLabel: requestedWeekLabel,
-      })
-    } catch {
-      setActionError(en.planner.printError)
-    } finally {
-      setActionBusy(false)
-    }
-  }
+    document.addEventListener('keydown', handlePrintShortcut)
+    return () => document.removeEventListener('keydown', handlePrintShortcut)
+  }, [actionBusy, printRequest, printWeek, selectedPlan, settingsReady])
 
   function chooseDate(date: string) {
     if (date) {
@@ -510,12 +533,14 @@ export function PlannerPage() {
         plan={selectedPlan}
         locale={locale}
         entries={entries ?? []}
+        isEmptyWeek={entries !== undefined && entries.length === 0}
       />
       <WeekGrid
         weekStart={weekStart}
         plan={selectedPlan}
         locale={locale}
         entries={entries ?? []}
+        isEmptyWeek={entries !== undefined && entries.length === 0}
       />
 
       {copyChoiceOpen && (

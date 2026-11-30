@@ -23,18 +23,33 @@ export function WeekGrid({
   plan,
   locale = 'en',
   entries,
+  isEmptyWeek = false,
 }: {
   weekStart: string
   plan: PlanType
   locale?: string
   entries: PlanEntry[]
+  isEmptyWeek?: boolean
 }) {
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null)
   const [undoEntry, setUndoEntry] = useState<PlanEntry | null>(null)
   const [addedMealName, setAddedMealName] = useState<string>()
+  const [activeCellKey, setActiveCellKey] = useState(() =>
+    getCellKey(weekStart, mealSlots[0]?.slot ?? 'breakfast'),
+  )
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const cellButtonsRef = useRef(new Map<string, HTMLButtonElement>())
   const days = getWeekDays(weekStart)
   const today = format(new Date(), 'yyyy-MM-dd')
+  const firstSlot = mealSlots[0]?.slot ?? 'breakfast'
+  const activeCellIsInWeek = days.some((day) =>
+    mealSlots.some(
+      ({ slot }) => getCellKey(day, slot) === activeCellKey,
+    ),
+  )
+  const tabStopCellKey = activeCellIsInWeek
+    ? activeCellKey
+    : getCellKey(days[0] ?? weekStart, firstSlot)
   const entriesByCell = new Map(
     entries.map((entry) => [getCellKey(entry.date, entry.slot), entry]),
   )
@@ -81,9 +96,79 @@ export function WeekGrid({
     setAddedMealName(undefined)
   }, [])
 
+  function openCell(date: string, slot: MealSlot, button: HTMLButtonElement) {
+    const rect = button.getBoundingClientRect()
+    triggerRef.current = button
+    setEditingCell({
+      date,
+      slot,
+      anchor: {
+        bottom: rect.bottom,
+        left: rect.left,
+      },
+    })
+  }
+
+  function openFirstCell() {
+    const date = days[0]
+    if (!date) {
+      return
+    }
+
+    const button = cellButtonsRef.current.get(getCellKey(date, firstSlot))
+    if (button) {
+      button.focus()
+      openCell(date, firstSlot, button)
+    }
+  }
+
+  function moveFocus(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    date: string,
+    slot: MealSlot,
+  ) {
+    const direction = {
+      ArrowDown: [0, 1],
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+    }[event.key]
+    if (!direction) {
+      return
+    }
+
+    event.preventDefault()
+    const dayIndex = days.indexOf(date)
+    const slotIndex = mealSlots.findIndex((item) => item.slot === slot)
+    const nextDate = days[dayIndex + direction[0]]
+    const nextSlot = mealSlots[slotIndex + direction[1]]?.slot
+    if (!nextDate || !nextSlot) {
+      return
+    }
+
+    const nextKey = getCellKey(nextDate, nextSlot)
+    setActiveCellKey(nextKey)
+    cellButtonsRef.current.get(nextKey)?.focus()
+  }
+
   return (
     <>
       <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white min-[900px]:block">
+        {isEmptyWeek && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3"
+          >
+            <p className="text-sm text-slate-700">{en.planner.emptyWeek}</p>
+            <button
+              type="button"
+              onClick={openFirstCell}
+              className="min-h-11 rounded-lg px-3 text-sm font-semibold text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+            >
+              {en.planner.addFirstMeal}
+            </button>
+          </div>
+        )}
         <table
           aria-label={en.planner.weekGridLabel}
           className="w-full min-w-[900px] table-fixed border-separate border-spacing-0"
@@ -139,6 +224,7 @@ export function WeekGrid({
                   const entry = entriesByCell.get(getCellKey(day, slot))
                   const isToday = day === today
                   const date = parseISO(day)
+                  const cellKey = getCellKey(day, slot)
                   const cellLabel = [
                     en.planner.editEntryLabel,
                     `${weekdayFormatter.format(date)} ${dateFormatter.format(date)}`,
@@ -156,19 +242,20 @@ export function WeekGrid({
                     >
                       <button
                         type="button"
-                        aria-label={cellLabel}
-                        onClick={(event) => {
-                          const rect = event.currentTarget.getBoundingClientRect()
-                          triggerRef.current = event.currentTarget
-                          setEditingCell({
-                            date: day,
-                            slot,
-                            anchor: {
-                              bottom: rect.bottom,
-                              left: rect.left,
-                            },
-                          })
+                        ref={(button) => {
+                          if (button) {
+                            cellButtonsRef.current.set(cellKey, button)
+                          } else {
+                            cellButtonsRef.current.delete(cellKey)
+                          }
                         }}
+                        tabIndex={tabStopCellKey === cellKey ? 0 : -1}
+                        aria-label={cellLabel}
+                        onFocus={() => setActiveCellKey(cellKey)}
+                        onKeyDown={(event) => moveFocus(event, day, slot)}
+                        onClick={(event) =>
+                          openCell(day, slot, event.currentTarget)
+                        }
                         className="flex min-h-24 w-full flex-col rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
                       >
                         {entry ? (

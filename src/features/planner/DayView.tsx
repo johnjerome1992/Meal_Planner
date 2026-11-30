@@ -19,11 +19,13 @@ export function DayView({
   plan,
   locale = 'en',
   entries,
+  isEmptyWeek = false,
 }: {
   weekStart: string
   plan: PlanType
   locale?: string
   entries: PlanEntry[]
+  isEmptyWeek?: boolean
 }) {
   const days = getWeekDays(weekStart)
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -35,6 +37,7 @@ export function DayView({
   const [addedMealName, setAddedMealName] = useState<string>()
   const touchStartX = useRef<number | null>(null)
   const cardTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const cardButtonsRef = useRef(new Map<MealSlot, HTMLButtonElement>())
   const weekdayFormatter = new Intl.DateTimeFormat(locale, {
     weekday: 'short',
   })
@@ -104,6 +107,15 @@ export function DayView({
     }
   }
 
+  function openFirstMeal() {
+    const firstSlot = mealSlots[0]?.slot
+    if (!firstSlot) {
+      return
+    }
+    cardTriggerRef.current = cardButtonsRef.current.get(firstSlot) ?? null
+    setEditingSlot(firstSlot)
+  }
+
   const editingEntry = editingSlot
     ? entries.find(
         (entry) => entry.date === selectedDay && entry.slot === editingSlot,
@@ -144,6 +156,22 @@ export function DayView({
         })}
       </div>
 
+      {isEmptyWeek && (
+        <div
+          role="status"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+        >
+          <p className="text-sm text-slate-700">{en.planner.emptyWeek}</p>
+          <button
+            type="button"
+            onClick={openFirstMeal}
+            className="min-h-11 rounded-lg px-3 text-sm font-semibold text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+          >
+            {en.planner.addFirstMeal}
+          </button>
+        </div>
+      )}
+
       <section
         aria-label={en.planner.dayCardsLabel}
         className="mt-2"
@@ -168,6 +196,13 @@ export function DayView({
               <button
                 key={slot}
                 type="button"
+                ref={(button) => {
+                  if (button) {
+                    cardButtonsRef.current.set(slot, button)
+                  } else {
+                    cardButtonsRef.current.delete(slot)
+                  }
+                }}
                 aria-label={`${label}: ${entry?.title ?? en.planner.noMealPlanned}`}
                 onClick={(event) => {
                   cardTriggerRef.current = event.currentTarget
@@ -200,7 +235,7 @@ export function DayView({
                     )}
                   </span>
                 ) : (
-                  <span className="mt-1 block text-sm text-slate-400">
+                  <span className="mt-1 block text-sm text-slate-600">
                     {en.planner.noMealPlanned}
                   </span>
                 )}
