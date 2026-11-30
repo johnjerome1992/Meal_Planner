@@ -32,6 +32,14 @@ function item(
 }
 
 describe('getMealAvailability', () => {
+  it('returns none when a meal has no ingredient links', () => {
+    expect(
+      getMealAvailability({ ...meal, ingredientIds: [] }, [
+        item('cheese', 'out'),
+      ]),
+    ).toEqual({ status: 'none', outItems: [], lowItems: [] })
+  })
+
   it('returns none when no linked active pantry items exist', () => {
     expect(getMealAvailability(meal, [item('cheese', 'out', true)])).toMatchObject({
       status: 'none',

@@ -2,9 +2,10 @@ import { useCallback, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PageTitle } from '../../components/PageTitle'
 import { useRepositories } from '../../data/DataProvider'
-import { useMeals } from '../../data/hooks'
+import { useMeals, usePantryItems } from '../../data/hooks'
 import type { Meal, MealSlot, PlanType } from '../../types/models'
 import { en } from '../../i18n/en'
+import { getMealAvailability } from '../../lib/availability'
 import { mealSlots } from '../planner/mealSlots'
 import { MealDeleteUndoToast } from './MealDeleteUndoToast'
 import { MealForm } from './MealForm'
@@ -33,6 +34,7 @@ function getCategoryLabel(category: Meal['category']): string {
 export function MealsPage() {
   const repositories = useRepositories()
   const meals = useMeals()
+  const pantryItems = usePantryItems()
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<MealSort>('alphabetical')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
@@ -264,67 +266,107 @@ export function MealsPage() {
         </p>
       ) : (
         <ul className="mt-4 space-y-3">
-          {visibleMeals.map((meal) => (
-            <li
-              key={meal.id}
-              className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="break-words font-semibold text-slate-900">
-                    {meal.name}
-                  </h2>
-                  {meal.favorite && (
-                    <span className="rounded-full bg-[#eef4ed] px-2 py-0.5 text-xs font-medium text-[#355d3d]">
-                      ★ {en.meals.favoritesFilter}
-                    </span>
-                  )}
-                </div>
-                {meal.notes && (
-                  <p className="mt-1 line-clamp-2 text-sm text-slate-600">
-                    {meal.notes}
-                  </p>
-                )}
-                <p className="mt-2 text-xs text-slate-500">
-                  {getCategoryLabel(meal.category)} ·{' '}
-                  {meal.suitableFor
-                    .map((plan) =>
-                      plan === 'adults' ? en.meals.adults : en.meals.daughter,
-                    )
-                    .join(', ')}{' '}
-                  · {en.meals.useCount(meal.useCount)}
-                </p>
-              </div>
+          {visibleMeals.map((meal) => {
+            const availability =
+              pantryItems === undefined
+                ? undefined
+                : getMealAvailability(meal, pantryItems)
+            const availabilityLabel =
+              availability?.status === 'ok'
+                ? en.meals.ingredientsInStock
+                : availability?.status === 'warn'
+                  ? en.meals.availabilityWarn
+                  : availability?.status === 'bad'
+                    ? en.meals.availabilityBad
+                    : undefined
+            const availabilityDotClass =
+              availability?.status === 'ok'
+                ? 'bg-emerald-600'
+                : availability?.status === 'warn'
+                  ? 'bg-amber-500'
+                  : availability?.status === 'bad'
+                    ? 'bg-red-600'
+                    : ''
 
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  aria-label={
-                    meal.favorite ? en.meals.unfavorite : en.meals.favorite
-                  }
-                  aria-pressed={meal.favorite}
-                  onClick={() => void toggleFavorite(meal)}
-                  className="grid size-11 place-items-center rounded-lg text-lg text-amber-600 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-                >
-                  {meal.favorite ? '★' : '☆'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEditMealForm(meal)}
-                  className="min-h-11 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-                >
-                  {en.meals.editMeal}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteCandidate(meal)}
-                  className="min-h-11 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
-                >
-                  {en.meals.deleteMeal}
-                </button>
-              </div>
-            </li>
-          ))}
+            return (
+              <li
+                key={meal.id}
+                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="break-words font-semibold text-slate-900">
+                      {meal.name}
+                    </h2>
+                    {availability &&
+                      availability.status !== 'none' &&
+                      availabilityLabel && (
+                        <span
+                          role="img"
+                          aria-label={availabilityLabel}
+                          title={availabilityLabel}
+                          className="inline-flex size-5 items-center justify-center"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`size-2.5 rounded-full ${availabilityDotClass}`}
+                          />
+                        </span>
+                      )}
+                    {meal.favorite && (
+                      <span className="rounded-full bg-[#eef4ed] px-2 py-0.5 text-xs font-medium text-[#355d3d]">
+                        ★ {en.meals.favoritesFilter}
+                      </span>
+                    )}
+                  </div>
+                  {meal.notes && (
+                    <p className="mt-1 line-clamp-2 text-sm text-slate-600">
+                      {meal.notes}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-slate-500">
+                    {getCategoryLabel(meal.category)} ·{' '}
+                    {meal.suitableFor
+                      .map((plan) =>
+                        plan === 'adults'
+                          ? en.meals.adults
+                          : en.meals.daughter,
+                      )
+                      .join(', ')}{' '}
+                    · {en.meals.useCount(meal.useCount)}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={
+                      meal.favorite ? en.meals.unfavorite : en.meals.favorite
+                    }
+                    aria-pressed={meal.favorite}
+                    onClick={() => void toggleFavorite(meal)}
+                    className="grid size-11 place-items-center rounded-lg text-lg text-amber-600 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                  >
+                    {meal.favorite ? '★' : '☆'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditMealForm(meal)}
+                    className="min-h-11 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                  >
+                    {en.meals.editMeal}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteCandidate(meal)}
+                    className="min-h-11 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                  >
+                    {en.meals.deleteMeal}
+                  </button>
+                </div>
+              </li>
+            )
+          })}
         </ul>
       )}
 

@@ -7,9 +7,10 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { useRepositories } from '../../data/DataProvider'
-import { useMeals } from '../../data/hooks'
+import { useMeals, usePantryItems } from '../../data/hooks'
 import { findOrCreateMeal } from '../../data/mealLibrary'
 import type { Meal, MealSlot, PlanEntry, PlanType } from '../../types/models'
+import { getMealAvailability } from '../../lib/availability'
 import { en } from '../../i18n/en'
 import { MealPickerPanel } from './MealPickerPanel'
 
@@ -43,8 +44,9 @@ export function CellEditor({
   onCleared: (entry: PlanEntry) => void
   onMealAdded: (name: string) => void
 }) {
-  const { meals, plans } = useRepositories()
+  const { meals, plans, pantry } = useRepositories()
   const mealLibrary = useMeals() ?? []
+  const pantryItems = usePantryItems()
   const [title, setTitle] = useState(entry?.title ?? '')
   const [details, setDetails] = useState(entry?.details ?? '')
   const [error, setError] = useState<string>()
@@ -52,6 +54,9 @@ export function CellEditor({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
   const [browseOpen, setBrowseOpen] = useState(false)
+  const [addingMissing, setAddingMissing] = useState(false)
+  const [availabilityError, setAvailabilityError] = useState<string>()
+  const [availabilityMessage, setAvailabilityMessage] = useState<string>()
   const mealNameInputRef = useRef<HTMLInputElement | null>(null)
   const browseButtonRef = useRef<HTMLButtonElement | null>(null)
   const suggestions = useMemo(() => {
@@ -66,6 +71,55 @@ export function CellEditor({
       )
       .slice(0, 8)
   }, [mealLibrary, title])
+  const selectedMeal = useMemo(() => {
+    const normalizedTitle = title.trim().toLowerCase()
+    if (!normalizedTitle) {
+      return undefined
+    }
+
+    return (
+      mealLibrary.find(
+        (meal) => meal.name.toLowerCase() === normalizedTitle,
+      ) ??
+      (entry?.title.trim().toLowerCase() === normalizedTitle
+        ? mealLibrary.find((meal) => meal.id === entry.mealId)
+        : undefined)
+    )
+  }, [entry, mealLibrary, title])
+  const availability =
+    selectedMeal && pantryItems
+      ? getMealAvailability(selectedMeal, pantryItems)
+      : undefined
+  const missingItems = availability
+    ? [...availability.outItems, ...availability.lowItems]
+    : []
+  const availabilityHint =
+    availability?.status === 'ok'
+      ? en.meals.ingredientsInStock
+      : [
+          availability?.outItems.length
+            ? en.meals.availabilityOut(
+                availability.outItems.length,
+                availability.outItems.map((item) => item.name).join(', '),
+              )
+            : '',
+          availability?.lowItems.length
+            ? en.meals.availabilityLow(
+                availability.lowItems.length,
+                availability.lowItems.map((item) => item.name).join(', '),
+              )
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+  const availabilityDotClass =
+    availability?.status === 'ok'
+      ? 'bg-emerald-600'
+      : availability?.status === 'warn'
+        ? 'bg-amber-500'
+        : availability?.status === 'bad'
+          ? 'bg-red-600'
+          : ''
 
   const isBottomSheet = presentation === 'bottomSheet'
   const top =
@@ -99,9 +153,15 @@ export function CellEditor({
   }
 
   function chooseSuggestion(meal: Meal) {
-    setTitle(meal.name)
+    updateTitle(meal.name)
     setActiveSuggestionIndex(-1)
     setSuggestionsOpen(false)
+  }
+
+  function updateTitle(value: string) {
+    setTitle(value)
+    setAvailabilityError(undefined)
+    setAvailabilityMessage(undefined)
   }
 
   function closeMealPicker() {
@@ -110,7 +170,7 @@ export function CellEditor({
   }
 
   function chooseMealFromPicker(meal: Meal, created: boolean) {
-    setTitle(meal.name)
+    updateTitle(meal.name)
     setDetails(meal.notes ?? '')
     setActiveSuggestionIndex(-1)
     setSuggestionsOpen(false)
@@ -153,6 +213,35 @@ export function CellEditor({
     if (event.key === 'Enter') {
       event.preventDefault()
       void save()
+    }
+  }
+
+  async function addMissingToToBuy() {
+    if (addingMissing || missingItems.length === 0) {
+      return
+    }
+
+    setAddingMissing(true)
+    setAvailabilityError(undefined)
+    setAvailabilityMessage(undefined)
+    let addedCount = 0
+    try {
+      for (const item of missingItems) {
+        if (item.needsToBuy) {
+          continue
+        }
+        await pantry.upsert({ ...item, needsToBuy: true })
+        addedCount += 1
+      }
+      setAvailabilityMessage(
+        addedCount > 0
+          ? en.editor.missingAdded(addedCount)
+          : en.editor.missingAlreadyOnList,
+      )
+    } catch {
+      setAvailabilityError(en.editor.missingAddError)
+    } finally {
+      setAddingMissing(false)
     }
   }
 
@@ -222,9 +311,20 @@ export function CellEditor({
       className={
         isBottomSheet
           ? 'bottom-sheet-enter max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white px-5 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl'
-          : 'fixed z-50 w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-slate-200 bg-white p-5 shadow-xl'
+            : 'fixed z-50 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl'
       }
-      style={isBottomSheet ? undefined : { top, left }}
+      style={
+          isBottomSheet
+            ? undefined
+            : {
+                top,
+                left,
+                maxHeight:
+                  top === undefined
+                    ? undefined
+                    : `calc(100dvh - ${top + 8}px)`,
+              }
+      }
     >
       <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
         {entry ? en.editor.editTitle : en.editor.addTitle}
@@ -280,7 +380,7 @@ export function CellEditor({
               onFocus={() => setSuggestionsOpen(true)}
               onBlur={() => setSuggestionsOpen(false)}
               onChange={(event) => {
-                setTitle(event.currentTarget.value)
+                updateTitle(event.currentTarget.value)
                 setActiveSuggestionIndex(-1)
                 setSuggestionsOpen(true)
               }}
@@ -344,6 +444,40 @@ export function CellEditor({
             className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
           />
         </div>
+
+        {availability && availability.status !== 'none' && availabilityHint && (
+          <div className="rounded-lg bg-[#f5f7f5] p-3">
+            <p className="flex items-center gap-2 text-sm text-slate-700">
+              <span
+                aria-hidden="true"
+                className={`size-2.5 shrink-0 rounded-full ${availabilityDotClass}`}
+              />
+              {availabilityHint}
+            </p>
+            {missingItems.length > 0 && (
+              <button
+                type="button"
+                disabled={addingMissing}
+                onClick={() => void addMissingToToBuy()}
+                className="mt-2 min-h-11 rounded-lg px-3 text-sm font-semibold text-[#355d3d] hover:bg-[#eaf1e9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60"
+              >
+                {addingMissing
+                  ? en.editor.addingMissingToToBuy
+                  : en.editor.addMissingToToBuy}
+              </button>
+            )}
+            {availabilityError && (
+              <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+                {availabilityError}
+              </p>
+            )}
+            {availabilityMessage && (
+              <p role="status" className="mt-2 text-sm text-[#355d3d]">
+                {availabilityMessage}
+              </p>
+            )}
+          </div>
+        )}
 
         {error && (
           <p role="alert" className="text-sm font-medium text-red-700">

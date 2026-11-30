@@ -1,6 +1,8 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import type { Meal, MealSlot, PlanType } from '../../types/models'
+import { useRepositories } from '../../data/DataProvider'
+import { usePantryItems } from '../../data/hooks'
+import type { Meal, MealSlot, PantryItem, PlanType } from '../../types/models'
 import { en } from '../../i18n/en'
 import { mealSlots } from '../planner/mealSlots'
 
@@ -19,6 +21,8 @@ export function MealForm({
   onCancel: () => void
   onSave: (meal: Meal) => Promise<void>
 }) {
+  const { pantry } = useRepositories()
+  const pantryItems = usePantryItems()
   const [name, setName] = useState(meal?.name ?? '')
   const [notes, setNotes] = useState(meal?.notes ?? '')
   const [category, setCategory] = useState<MealSlot | 'any'>(
@@ -28,10 +32,37 @@ export function MealForm({
     meal?.suitableFor ?? ['adults', 'daughter'],
   )
   const [favorite, setFavorite] = useState(meal?.favorite ?? false)
+  const [ingredientIds, setIngredientIds] = useState<string[]>(
+    meal?.ingredientIds ?? [],
+  )
+  const [ingredientSearch, setIngredientSearch] = useState('')
+  const [addingIngredient, setAddingIngredient] = useState(false)
+  const [ingredientError, setIngredientError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
 
   const trimmedName = name.trim()
+  const trimmedIngredientSearch = ingredientSearch.trim()
+  const exactIngredient = (pantryItems ?? []).find(
+    (item) =>
+      item.name.toLowerCase() === trimmedIngredientSearch.toLowerCase(),
+  )
+  const visibleIngredients = (pantryItems ?? [])
+    .filter(
+      (item) =>
+        !trimmedIngredientSearch ||
+        item.name.toLowerCase().includes(trimmedIngredientSearch.toLowerCase()),
+    )
+    .sort((first, second) => first.name.localeCompare(second.name))
+  const selectedIngredients = (pantryItems ?? []).filter((item) =>
+    ingredientIds.includes(item.id),
+  )
+  const unavailableIngredientIds =
+    pantryItems === undefined
+      ? []
+      : ingredientIds.filter(
+          (id) => !selectedIngredients.some((item) => item.id === id),
+        )
   const duplicate = existingMeals.find(
     (candidate) =>
       candidate.id !== meal?.id &&
@@ -46,9 +77,67 @@ export function MealForm({
     )
   }
 
+  function toggleIngredient(item: PantryItem) {
+    setIngredientIds((current) =>
+      current.includes(item.id)
+        ? current.filter((id) => id !== item.id)
+        : [...current, item.id],
+    )
+  }
+
+  async function addIngredient() {
+    if (
+      addingIngredient ||
+      !trimmedIngredientSearch ||
+      exactIngredient ||
+      pantryItems === undefined
+    ) {
+      return
+    }
+
+    setAddingIngredient(true)
+    setIngredientError(undefined)
+    const timestamp = new Date().toISOString()
+    const item: PantryItem = {
+      id: globalThis.crypto.randomUUID(),
+      name: trimmedIngredientSearch,
+      category: en.pantry.otherCategory,
+      status: 'in_stock',
+      needsToBuy: false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deleted: false,
+    }
+
+    try {
+      await pantry.upsert(item)
+      setIngredientIds((current) => [...current, item.id])
+      setIngredientSearch('')
+    } catch {
+      setIngredientError(en.meals.addIngredientError)
+    } finally {
+      setAddingIngredient(false)
+    }
+  }
+
+  function handleIngredientKeyDown(
+    event: KeyboardEvent<HTMLInputElement>,
+  ) {
+    if (event.key !== 'Enter' || !trimmedIngredientSearch) {
+      return
+    }
+
+    event.preventDefault()
+    if (exactIngredient) {
+      toggleIngredient(exactIngredient)
+    } else {
+      void addIngredient()
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving || !trimmedName || duplicate) {
+    if (saving || addingIngredient || !trimmedName || duplicate) {
       return
     }
 
@@ -63,7 +152,7 @@ export function MealForm({
         category,
         suitableFor,
         favorite,
-        ingredientIds: meal?.ingredientIds ?? [],
+        ingredientIds,
         lastUsedAt: meal?.lastUsedAt,
         useCount: meal?.useCount ?? 0,
         createdAt: meal?.createdAt ?? timestamp,
@@ -202,6 +291,125 @@ export function MealForm({
             {en.meals.favoriteToggle}
           </label>
 
+          <fieldset>
+            <legend className="text-sm font-medium text-slate-700">
+              {en.meals.ingredients}
+            </legend>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              {en.meals.ingredientsHelp}
+            </p>
+
+            {ingredientIds.length > 0 && (
+              <ul
+                aria-label={en.meals.selectedIngredients}
+                className="mt-2 flex flex-wrap gap-2"
+              >
+                {selectedIngredients.map((item) => (
+                  <li
+                    key={item.id}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#eef4ed] py-1 pl-3 pr-1 text-sm text-[#355d3d]"
+                  >
+                    {item.name}
+                    <button
+                      type="button"
+                      aria-label={en.meals.removeIngredient(item.name)}
+                      onClick={() => toggleIngredient(item)}
+                      className="grid size-7 place-items-center rounded-full hover:bg-[#dce9da] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#426d4c]"
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </li>
+                ))}
+                {unavailableIngredientIds.map((id) => (
+                  <li
+                    key={id}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-full bg-slate-100 py-1 pl-3 pr-1 text-sm text-slate-600"
+                  >
+                    {en.meals.ingredientNotInPantry}
+                    <button
+                      type="button"
+                      aria-label={en.meals.removeIngredient(
+                        en.meals.ingredientNotInPantry,
+                      )}
+                      onClick={() =>
+                        setIngredientIds((current) =>
+                          current.filter((ingredientId) => ingredientId !== id),
+                        )
+                      }
+                      className="grid size-7 place-items-center rounded-full hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#426d4c]"
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <label className="mt-3 block">
+              <span className="sr-only">{en.meals.searchIngredients}</span>
+              <input
+                type="text"
+                autoComplete="off"
+                value={ingredientSearch}
+                placeholder={en.meals.searchIngredients}
+                onChange={(event) => {
+                  setIngredientSearch(event.currentTarget.value)
+                  setIngredientError(undefined)
+                }}
+                onKeyDown={handleIngredientKeyDown}
+                className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+              />
+            </label>
+
+            {pantryItems === undefined ? (
+              <p role="status" className="mt-2 text-sm text-slate-500">
+                {en.meals.loadingIngredients}
+              </p>
+            ) : (
+              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-slate-200">
+                {visibleIngredients.length > 0 ? (
+                  <ul aria-label={en.meals.availableIngredients} className="p-1">
+                    {visibleIngredients.map((item) => (
+                      <li key={item.id}>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 text-sm text-slate-700 hover:bg-slate-50">
+                          <input
+                            type="checkbox"
+                            checked={ingredientIds.includes(item.id)}
+                            onChange={() => toggleIngredient(item)}
+                            className="size-4 accent-[#426d4c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                          />
+                          {item.name}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="px-3 py-3 text-sm text-slate-500">
+                    {en.meals.noMatchingIngredients}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {trimmedIngredientSearch && !exactIngredient && (
+              <button
+                type="button"
+                disabled={addingIngredient || pantryItems === undefined}
+                onClick={() => void addIngredient()}
+                className="mt-2 min-h-11 rounded-lg px-3 text-sm font-medium text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60"
+              >
+                {addingIngredient
+                  ? en.meals.addingIngredient
+                  : en.meals.addIngredient(trimmedIngredientSearch)}
+              </button>
+            )}
+            {ingredientError && (
+              <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+                {ingredientError}
+              </p>
+            )}
+          </fieldset>
+
           {error && (
             <p role="alert" className="text-sm font-medium text-red-700">
               {error}
@@ -219,7 +427,12 @@ export function MealForm({
             </button>
             <button
               type="submit"
-              disabled={saving || !trimmedName || Boolean(duplicate)}
+              disabled={
+                saving ||
+                addingIngredient ||
+                !trimmedName ||
+                Boolean(duplicate)
+              }
               className="min-h-11 rounded-lg bg-[#426d4c] px-4 text-sm font-semibold text-white hover:bg-[#355d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {en.meals.save}
