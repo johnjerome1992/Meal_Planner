@@ -1,14 +1,13 @@
 import { useCallback, useState } from 'react'
 import { Toast } from '../../components/Toast'
 import { useRepositories } from '../../data/DataProvider'
-import type { PlanEntry } from '../../types/models'
 import { en } from '../../i18n/en'
 
 export function PlanEntryUndoToast({
-  entry,
+  entryIds,
   onDismiss,
 }: {
-  entry: PlanEntry
+  entryIds: string[]
   onDismiss: () => void
 }) {
   const { plans } = useRepositories()
@@ -21,24 +20,19 @@ export function PlanEntryUndoToast({
     }
 
     setRestoring(true)
-    const timestamp = new Date().toISOString()
     try {
-      await plans.upsertEntry({
-        ...entry,
-        updatedAt: timestamp,
-        deleted: false,
-      })
+      await plans.restoreEntries(entryIds)
       onDismiss()
     } catch {
       setFailed(true)
       setRestoring(false)
     }
-  }, [entry, onDismiss, plans, restoring])
+  }, [entryIds, onDismiss, plans, restoring])
 
   if (failed) {
     return (
       <Toast
-        key={`${entry.id}-error`}
+        key={`${entryIds.join('|')}-error`}
         message={en.toast.undoError}
         role="alert"
         onDismiss={onDismiss}
@@ -48,7 +42,7 @@ export function PlanEntryUndoToast({
 
   return (
     <Toast
-      key={entry.id}
+      key={entryIds.join('|')}
       message={en.toast.entryCleared}
       actionLabel={en.toast.undo}
       actionDisabled={restoring}

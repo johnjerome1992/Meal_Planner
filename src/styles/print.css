@@ -102,15 +102,17 @@
     font-weight: 700;
   }
 
+  .print-dish + .print-dish {
+    margin-top: 2mm;
+  }
+
+  .print-dish strong {
+    display: block;
+  }
+
   .print-plan-page p {
     margin: 1mm 0 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-
-  .print-plan-page tr {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
 }

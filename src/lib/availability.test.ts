@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Meal, PantryItem } from '../types/models'
-import { getMealAvailability } from './availability'
+import { getCellAvailability, getMealAvailability } from './availability'
 
 const meal: Meal = {
   id: 'meal-1',
@@ -38,6 +38,51 @@ describe('getMealAvailability', () => {
         item('cheese', 'out'),
       ]),
     ).toEqual({ status: 'none', outItems: [], lowItems: [] })
+  })
+
+  describe('getCellAvailability', () => {
+    it('uses the worst linked dish status and combines missing ingredients', () => {
+      const inStockMeal = { ...meal, id: 'in-stock', ingredientIds: ['tomatoes'] }
+      const lowMeal = { ...meal, id: 'low-meal', ingredientIds: ['cheese'] }
+      const outMeal = { ...meal, id: 'out-meal', ingredientIds: ['cream'] }
+      const unlinkedMeal = { ...meal, id: 'unlinked', ingredientIds: [] }
+      const meals = [inStockMeal, lowMeal, outMeal, unlinkedMeal]
+
+      expect(
+        getCellAvailability(
+          meals.map(({ id }) => ({ mealId: id })),
+          meals,
+          [
+            item('tomatoes', 'in_stock'),
+            item('cheese', 'low'),
+            item('cream', 'out'),
+          ],
+        ),
+      ).toEqual({
+        status: 'bad',
+        outItems: [item('cream', 'out')],
+        lowItems: [item('cheese', 'low')],
+      })
+    })
+
+    it('returns warn over ok and ignores dishes without active ingredient links', () => {
+      const inStockMeal = { ...meal, id: 'in-stock', ingredientIds: ['tomatoes'] }
+      const lowMeal = { ...meal, id: 'low-meal', ingredientIds: ['cheese'] }
+      const unlinkedMeal = { ...meal, id: 'unlinked', ingredientIds: [] }
+      const meals = [inStockMeal, lowMeal, unlinkedMeal]
+
+      expect(
+        getCellAvailability(
+          meals.map(({ id }) => ({ mealId: id })),
+          meals,
+          [
+            item('tomatoes', 'in_stock'),
+            item('cheese', 'low'),
+            item('missing', 'out', true),
+          ],
+        ),
+      ).toMatchObject({ status: 'warn', lowItems: [{ id: 'cheese' }] })
+    })
   })
 
   it('returns none when no linked active pantry items exist', () => {

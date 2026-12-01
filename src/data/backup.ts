@@ -126,7 +126,10 @@ function isPlanEntry(value: unknown): value is PlanEntry {
     isMealSlot(value.slot) &&
     isOptionalString(value.mealId) &&
     isString(value.title) &&
-    isOptionalString(value.details)
+    isOptionalString(value.details) &&
+    typeof value.order === 'number' &&
+    Number.isInteger(value.order) &&
+    value.order >= 0
   )
 }
 

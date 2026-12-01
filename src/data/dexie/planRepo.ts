@@ -1,8 +1,21 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import type { PlanRepository } from '../repositories'
-import type { PlanEntry, PlanType } from '../../types/models'
+import type {
+  CellDishDraft,
+  MealSlot,
+  PlanEntry,
+  PlanType,
+} from '../../types/models'
+import { getWeekStart } from '../../lib/dates'
 import { db, type MealPlannerDatabase } from './db'
 import { asSoftDeleted, withRecordMetadata } from './recordUtils'
+
+const slotOrder: Record<MealSlot, number> = {
+  breakfast: 0,
+  lunch: 1,
+  snack: 2,
+  dinner: 3,
+}
 
 export class DexiePlanRepository implements PlanRepository {
   constructor(private readonly database: MealPlannerDatabase = db) {}
@@ -13,6 +26,30 @@ export class DexiePlanRepository implements PlanRepository {
       .equals([weekStart, plan])
       .filter((entry) => !entry.deleted)
       .toArray()
+      .then((entries) =>
+        entries.sort(
+          (first, second) =>
+            first.date.localeCompare(second.date) ||
+            slotOrder[first.slot] - slotOrder[second.slot] ||
+            first.order - second.order ||
+            first.createdAt.localeCompare(second.createdAt),
+        ),
+      )
+  }
+
+  listCell(date: string, plan: PlanType, slot: MealSlot): Promise<PlanEntry[]> {
+    return this.database.planEntries
+      .where('[date+plan+slot]')
+      .equals([date, plan, slot])
+      .filter((entry) => !entry.deleted)
+      .toArray()
+      .then((entries) =>
+        entries.sort(
+          (first, second) =>
+            first.order - second.order ||
+            first.createdAt.localeCompare(second.createdAt),
+        ),
+      )
   }
 
   async upsertEntry(entry: PlanEntry): Promise<void> {
@@ -23,22 +60,100 @@ export class DexiePlanRepository implements PlanRepository {
       async () => {
         const updatedAt = new Date().toISOString()
         const previous = await this.database.planEntries.get(entry.id)
-        const occupants = await this.database.planEntries
-          .where('[date+plan+slot]')
-          .equals([entry.date, entry.plan, entry.slot])
-          .filter((candidate) => !candidate.deleted && candidate.id !== entry.id)
-          .toArray()
-
-        for (const occupant of occupants) {
-          await this.database.planEntries.put(asSoftDeleted(occupant, updatedAt))
-        }
-
         await this.database.planEntries.put(
           withRecordMetadata(entry, previous, updatedAt),
         )
         await this.trackMealUsage(entry, previous, updatedAt)
       },
     )
+  }
+
+  async saveCell(
+    date: string,
+    plan: PlanType,
+    slot: MealSlot,
+    drafts: CellDishDraft[],
+  ): Promise<{ created: PlanEntry[]; deletedIds: string[] }> {
+    return this.database.transaction(
+      'rw',
+      this.database.planEntries,
+      this.database.meals,
+      this.database.settings,
+      async () => {
+        const existingEntries = await this.listCell(date, plan, slot)
+        const existingById = new Map(
+          existingEntries.map((entry) => [entry.id, entry]),
+        )
+        const usedIds = new Set<string>()
+        const created: PlanEntry[] = []
+        const updatedAt = new Date().toISOString()
+        const settings = await this.database.settings.get('settings')
+        const weekStart = getWeekStart(date, settings?.weekStartsOn ?? 1)
+
+        for (const [index, draft] of drafts.entries()) {
+          let previous: PlanEntry | undefined
+          if (draft.id) {
+            if (usedIds.has(draft.id)) {
+              throw new Error(`Plan entry ${draft.id} appears more than once.`)
+            }
+            previous = existingById.get(draft.id)
+            if (!previous) {
+              throw new Error(
+                `Plan entry ${draft.id} does not belong to this active cell.`,
+              )
+            }
+            usedIds.add(draft.id)
+          }
+
+          const entry: PlanEntry = {
+            id: draft.id ?? globalThis.crypto.randomUUID(),
+            weekStart: previous?.weekStart ?? weekStart,
+            date,
+            plan,
+            slot,
+            mealId: draft.mealId,
+            title: draft.title,
+            details: draft.details,
+            order: index,
+            createdAt: previous?.createdAt ?? updatedAt,
+            updatedAt,
+            deleted: false,
+          }
+          const saved = withRecordMetadata(entry, previous, updatedAt)
+          await this.database.planEntries.put(saved)
+          await this.trackMealUsage(saved, previous, updatedAt)
+          if (!previous) {
+            created.push(saved)
+          }
+        }
+
+        const deletedIds: string[] = []
+        for (const entry of existingEntries) {
+          if (!usedIds.has(entry.id)) {
+            await this.database.planEntries.put(asSoftDeleted(entry, updatedAt))
+            deletedIds.push(entry.id)
+          }
+        }
+
+        return { created, deletedIds }
+      },
+    )
+  }
+
+  async restoreEntries(ids: string[]): Promise<void> {
+    await this.database.transaction('rw', this.database.planEntries, async () => {
+      const updatedAt = new Date().toISOString()
+      for (const id of ids) {
+        const entry = await this.database.planEntries.get(id)
+        if (entry?.deleted) {
+          await this.database.planEntries.put({
+            ...entry,
+            deleted: false,
+            updatedAt,
+          })
+        }
+      }
+    })
   }
 
   async removeEntry(id: string): Promise<void> {
@@ -118,7 +233,6 @@ export class DexiePlanRepository implements PlanRepository {
             withRecordMetadata(copiedEntry, undefined, updatedAt),
           )
           await this.trackMealUsage(copiedEntry, undefined, updatedAt)
-          filledCells.add(this.cellKey(copiedEntry))
         }
       },
     )

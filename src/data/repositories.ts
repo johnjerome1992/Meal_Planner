@@ -1,6 +1,8 @@
 import type {
   AppSettings,
+  CellDishDraft,
   Meal,
+  MealSlot,
   PantryItem,
   PlanEntry,
   PlanType,
@@ -22,7 +24,15 @@ export interface PantryRepository {
 
 export interface PlanRepository {
   getWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]>
+  listCell(date: string, plan: PlanType, slot: MealSlot): Promise<PlanEntry[]>
   upsertEntry(entry: PlanEntry): Promise<void>
+  saveCell(
+    date: string,
+    plan: PlanType,
+    slot: MealSlot,
+    drafts: CellDishDraft[],
+  ): Promise<{ created: PlanEntry[]; deletedIds: string[] }>
+  restoreEntries(ids: string[]): Promise<void>
   removeEntry(id: string): Promise<void>
   clearWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]>
   copyWeek(

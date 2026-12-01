@@ -1,4 +1,4 @@
-import type { Meal, PantryItem } from '../types/models'
+import type { Meal, PantryItem, PlanEntry } from '../types/models'
 
 export interface MealAvailability {
   status: 'none' | 'ok' | 'warn' | 'bad'
@@ -26,4 +26,43 @@ export function getMealAvailability(
     return { status: 'warn', outItems, lowItems }
   }
   return { status: 'ok', outItems, lowItems }
+}
+
+export function getCellAvailability(
+  entries: ReadonlyArray<Pick<PlanEntry, 'mealId'>>,
+  meals: Meal[],
+  pantryItems: PantryItem[],
+): MealAvailability {
+  const dishAvailability = entries.flatMap((entry) => {
+    const meal = meals.find(
+      (candidate) => candidate.id === entry.mealId && !candidate.deleted,
+    )
+    return meal ? [getMealAvailability(meal, pantryItems)] : []
+  })
+
+  const status: MealAvailability['status'] = dishAvailability.some(
+    (availability) => availability.status === 'bad',
+  )
+    ? 'bad'
+    : dishAvailability.some((availability) => availability.status === 'warn')
+      ? 'warn'
+      : dishAvailability.some((availability) => availability.status === 'ok')
+        ? 'ok'
+        : 'none'
+  const outItems = [
+    ...new Map(
+      dishAvailability.flatMap(({ outItems: items }) =>
+        items.map((item) => [item.id, item] as const),
+      ),
+    ).values(),
+  ]
+  const lowItems = [
+    ...new Map(
+      dishAvailability.flatMap(({ lowItems: items }) =>
+        items.map((item) => [item.id, item] as const),
+      ),
+    ).values(),
+  ]
+
+  return { status, outItems, lowItems }
 }

@@ -1,3 +1,4 @@
+// NOTE: "Meal" in code = "Dish" in the UI.
 export type PlanType = 'adults' | 'daughter'
 export type MealSlot = 'breakfast' | 'lunch' | 'snack' | 'dinner'
 export type StockStatus = 'in_stock' | 'low' | 'out'
@@ -36,6 +37,14 @@ export interface PlanEntry extends BaseRecord {
   mealId?: string
   title: string
   details?: string
+  order: number
+}
+
+export interface CellDishDraft {
+  id?: string
+  title: string
+  details?: string
+  mealId?: string
 }
 
 export interface AppSettings {

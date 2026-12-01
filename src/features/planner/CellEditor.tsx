@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -9,7 +10,15 @@ import { createPortal } from 'react-dom'
 import { useRepositories } from '../../data/DataProvider'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import { findOrCreateMeal } from '../../data/mealLibrary'
-import type { Meal, MealSlot, PlanEntry, PlanType } from '../../types/models'
+import { copyCellToPlan } from '../../data/copyCell'
+import { parseDishInput } from '../../lib/parseDishInput'
+import type {
+  CellDishDraft,
+  Meal,
+  MealSlot,
+  PlanEntry,
+  PlanType,
+} from '../../types/models'
 import { getMealAvailability } from '../../lib/availability'
 import { en } from '../../i18n/en'
 import { MealPickerPanel } from './MealPickerPanel'
@@ -19,12 +28,44 @@ type PopoverAnchor = {
   left: number
 }
 
+type EditableDishDraft = CellDishDraft & {
+  key: string
+  detailsOpen: boolean
+}
+
+const maxDishesPerCell = 10
+
+function createDraft(draft: Partial<CellDishDraft> = {}): EditableDishDraft {
+  return {
+    key: globalThis.crypto.randomUUID(),
+    id: draft.id,
+    title: draft.title ?? '',
+    details: draft.details,
+    mealId: draft.mealId,
+    detailsOpen: Boolean(draft.details),
+  }
+}
+
+function expandDrafts(drafts: EditableDishDraft[]): EditableDishDraft[] {
+  return drafts.flatMap((draft) => {
+    const names = parseDishInput(draft.title)
+    if (names.length === 0) {
+      return [draft]
+    }
+
+    return names.map((name, index) =>
+      index === 0
+        ? { ...draft, title: name }
+        : createDraft({ title: name }),
+    )
+  })
+}
+
 export function CellEditor({
   date,
-  weekStart,
   plan,
   slot,
-  entry,
+  entries,
   anchor,
   presentation = 'popover',
   onCancel,
@@ -33,94 +74,65 @@ export function CellEditor({
   onMealAdded,
 }: {
   date: string
-  weekStart: string
   plan: PlanType
   slot: MealSlot
-  entry?: PlanEntry
+  entries: PlanEntry[]
   anchor?: PopoverAnchor
   presentation?: 'popover' | 'bottomSheet'
   onCancel: () => void
-  onSaved: (addedMealName?: string) => void
-  onCleared: (entry: PlanEntry) => void
+  onSaved: (toastMessage?: string) => void
+  onCleared: (deletedIds: string[]) => void
   onMealAdded: (name: string) => void
 }) {
   const { meals, plans, pantry } = useRepositories()
   const mealLibrary = useMeals() ?? []
   const pantryItems = usePantryItems()
-  const [title, setTitle] = useState(entry?.title ?? '')
-  const [details, setDetails] = useState(entry?.details ?? '')
+  const [drafts, setDrafts] = useState<EditableDishDraft[]>(() =>
+    entries.length > 0
+      ? entries.map((entry) => createDraft(entry))
+      : [createDraft()],
+  )
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const [copyMessage, setCopyMessage] = useState<string>()
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
-  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
   const [browseOpen, setBrowseOpen] = useState(false)
+  const [suggestionsOpenFor, setSuggestionsOpenFor] = useState<string>()
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1)
   const [addingMissing, setAddingMissing] = useState(false)
   const [availabilityError, setAvailabilityError] = useState<string>()
   const [availabilityMessage, setAvailabilityMessage] = useState<string>()
-  const mealNameInputRef = useRef<HTMLInputElement | null>(null)
+  const [focusDraftKey, setFocusDraftKey] = useState<string>()
+  const nameInputRefs = useRef(new Map<string, HTMLInputElement>())
   const browseButtonRef = useRef<HTMLButtonElement | null>(null)
-  const suggestions = useMemo(() => {
-    const query = title.trim().toLowerCase()
-    return mealLibrary
-      .filter((meal) => !query || meal.name.toLowerCase().includes(query))
-      .sort(
-        (first, second) =>
-          Number(second.favorite) - Number(first.favorite) ||
-          (second.lastUsedAt ?? '').localeCompare(first.lastUsedAt ?? '') ||
-          first.name.localeCompare(second.name),
-      )
-      .slice(0, 8)
-  }, [mealLibrary, title])
-  const selectedMeal = useMemo(() => {
-    const normalizedTitle = title.trim().toLowerCase()
-    if (!normalizedTitle) {
-      return undefined
-    }
 
-    return (
-      mealLibrary.find(
-        (meal) => meal.name.toLowerCase() === normalizedTitle,
-      ) ??
-      (entry?.title.trim().toLowerCase() === normalizedTitle
-        ? mealLibrary.find((meal) => meal.id === entry.mealId)
-        : undefined)
-    )
-  }, [entry, mealLibrary, title])
-  const availability =
-    selectedMeal && pantryItems
-      ? getMealAvailability(selectedMeal, pantryItems)
-      : undefined
-  const missingItems = availability
-    ? [...availability.outItems, ...availability.lowItems]
-    : []
-  const availabilityHint =
-    availability?.status === 'ok'
-      ? en.meals.ingredientsInStock
-      : [
-          availability?.outItems.length
-            ? en.meals.availabilityOut(
-                availability.outItems.length,
-                availability.outItems.map((item) => item.name).join(', '),
-              )
-            : '',
-          availability?.lowItems.length
-            ? en.meals.availabilityLow(
-                availability.lowItems.length,
-                availability.lowItems.map((item) => item.name).join(', '),
-              )
-            : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')
-  const availabilityDotClass =
-    availability?.status === 'ok'
-      ? 'bg-emerald-600'
-      : availability?.status === 'warn'
-        ? 'bg-amber-500'
-        : availability?.status === 'bad'
-          ? 'bg-red-600'
-          : ''
+  const availabilityByDraft = useMemo(
+    () =>
+      drafts.map((draft) => {
+        const normalizedTitle = draft.title.trim().toLowerCase()
+        const meal =
+          mealLibrary.find((candidate) => candidate.id === draft.mealId) ??
+          mealLibrary.find(
+            (candidate) =>
+              candidate.name.toLowerCase() === normalizedTitle,
+          )
+        return {
+          meal,
+          availability:
+            meal && pantryItems
+              ? getMealAvailability(meal, pantryItems)
+              : undefined,
+        }
+      }),
+    [drafts, mealLibrary, pantryItems],
+  )
+  const missingItems = [
+    ...new Map(
+      availabilityByDraft.flatMap(({ availability }) => [
+        ...(availability?.outItems ?? []),
+        ...(availability?.lowItems ?? []),
+      ]).map((item) => [item.id, item]),
+    ).values(),
+  ]
 
   const isBottomSheet = presentation === 'bottomSheet'
   const top =
@@ -131,6 +143,69 @@ export function CellEditor({
     !isBottomSheet && anchor
       ? Math.max(8, Math.min(anchor.left, window.innerWidth - 376))
       : undefined
+
+  useEffect(() => {
+    if (!focusDraftKey) {
+      return
+    }
+    nameInputRefs.current.get(focusDraftKey)?.focus()
+    setFocusDraftKey(undefined)
+  }, [drafts, focusDraftKey])
+
+  function updateDraft(key: string, patch: Partial<EditableDishDraft>) {
+    setDrafts((current) =>
+      current.map((draft) =>
+        draft.key === key ? { ...draft, ...patch } : draft,
+      ),
+    )
+    setError(undefined)
+    setAvailabilityError(undefined)
+    setAvailabilityMessage(undefined)
+    setCopyMessage(undefined)
+  }
+
+  function addDish() {
+    if (drafts.length >= maxDishesPerCell) {
+      setError(en.editor.maxDishes(maxDishesPerCell))
+      return
+    }
+    const draft = createDraft()
+    setDrafts((current) => [...current, draft])
+    setFocusDraftKey(draft.key)
+    setSuggestionsOpenFor(draft.key)
+  }
+
+  function removeDish(key: string) {
+    setDrafts((current) => current.filter((draft) => draft.key !== key))
+  }
+
+  function chooseSuggestion(draft: EditableDishDraft, meal: Meal) {
+    const separatorIndex = draft.title.lastIndexOf('+')
+    const title =
+      separatorIndex >= 0
+        ? `${draft.title.slice(0, separatorIndex + 1)} ${meal.name}`
+        : meal.name
+    updateDraft(draft.key, {
+      title,
+      mealId: separatorIndex >= 0 ? undefined : meal.id,
+    })
+  }
+
+  function suggestionsFor(draft: EditableDishDraft): Meal[] {
+    const query = draft.title
+      .slice(draft.title.lastIndexOf('+') + 1)
+      .trim()
+      .toLowerCase()
+    return mealLibrary
+      .filter((meal) => !query || meal.name.toLowerCase().includes(query))
+      .sort(
+        (first, second) =>
+          Number(second.favorite) - Number(first.favorite) ||
+          (second.lastUsedAt ?? '').localeCompare(first.lastUsedAt ?? '') ||
+          first.name.localeCompare(second.name),
+      )
+      .slice(0, 8)
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -144,49 +219,14 @@ export function CellEditor({
     }
   }
 
-  function handleFieldKeyDown(
-    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  function handleNameKeyDown(
+    event: KeyboardEvent<HTMLInputElement>,
+    draft: EditableDishDraft,
   ) {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault()
-      void save()
-    }
-  }
-
-  function chooseSuggestion(meal: Meal) {
-    updateTitle(meal.name)
-    setActiveSuggestionIndex(-1)
-    setSuggestionsOpen(false)
-  }
-
-  function updateTitle(value: string) {
-    setTitle(value)
-    setAvailabilityError(undefined)
-    setAvailabilityMessage(undefined)
-    setCopyMessage(undefined)
-  }
-
-  function closeMealPicker() {
-    setBrowseOpen(false)
-    window.requestAnimationFrame(() => browseButtonRef.current?.focus())
-  }
-
-  function chooseMealFromPicker(meal: Meal, created: boolean) {
-    updateTitle(meal.name)
-    setDetails(meal.notes ?? '')
-    setActiveSuggestionIndex(-1)
-    setSuggestionsOpen(false)
-    setBrowseOpen(false)
-    if (created) {
-      onMealAdded(meal.name)
-    }
-    window.requestAnimationFrame(() => mealNameInputRef.current?.focus())
-  }
-
-  function handleMealNameKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    const suggestions = suggestionsFor(draft)
     if (event.key === 'ArrowDown' && suggestions.length > 0) {
       event.preventDefault()
-      setSuggestionsOpen(true)
+      setSuggestionsOpenFor(draft.key)
       setActiveSuggestionIndex((index) =>
         index >= suggestions.length - 1 ? 0 : index + 1,
       )
@@ -194,27 +234,72 @@ export function CellEditor({
     }
     if (event.key === 'ArrowUp' && suggestions.length > 0) {
       event.preventDefault()
-      setSuggestionsOpen(true)
+      setSuggestionsOpenFor(draft.key)
       setActiveSuggestionIndex((index) =>
         index <= 0 ? suggestions.length - 1 : index - 1,
       )
       return
     }
-    if (
-      event.key === 'Enter' &&
-      suggestionsOpen &&
-      activeSuggestionIndex >= 0
-    ) {
-      const suggestion = suggestions[activeSuggestionIndex]
-      if (suggestion) {
-        event.preventDefault()
-        chooseSuggestion(suggestion)
-        return
-      }
-    }
     if (event.key === 'Enter') {
       event.preventDefault()
-      void save()
+      const selectedSuggestion =
+        suggestionsOpenFor === draft.key && activeSuggestionIndex >= 0
+          ? suggestions[activeSuggestionIndex]
+          : undefined
+      if (selectedSuggestion) {
+        const separatorIndex = draft.title.lastIndexOf('+')
+        if (separatorIndex >= 0) {
+          const completedDraft: EditableDishDraft = {
+            ...draft,
+            title: `${draft.title.slice(0, separatorIndex + 1)} ${selectedSuggestion.name}`,
+            mealId: undefined,
+          }
+          const completedDrafts = drafts.map((candidate) =>
+            candidate.key === draft.key ? completedDraft : candidate,
+          )
+          void save(expandDrafts(completedDrafts))
+          return
+        }
+        chooseSuggestion(draft, selectedSuggestion)
+        setSuggestionsOpenFor(undefined)
+        setActiveSuggestionIndex(-1)
+        return
+      }
+      void save(expandDrafts(drafts))
+    }
+  }
+
+  function closeMealPicker() {
+    setBrowseOpen(false)
+    window.requestAnimationFrame(() => browseButtonRef.current?.focus())
+  }
+
+  function toggleMealFromPicker(meal: Meal, created: boolean) {
+    const matchesMeal = (draft: EditableDishDraft) =>
+      draft.mealId === meal.id ||
+      draft.title.trim().toLowerCase() === meal.name.toLowerCase()
+    if (drafts.some(matchesMeal)) {
+      setDrafts((current) => {
+        const index = current.findIndex(matchesMeal)
+        return index < 0
+          ? current
+          : current.filter((_, draftIndex) => draftIndex !== index)
+      })
+      return
+    }
+
+    if (drafts.length >= maxDishesPerCell) {
+      setError(en.editor.maxDishes(maxDishesPerCell))
+      return
+    }
+    const draft = createDraft({
+      title: meal.name,
+      details: meal.notes,
+      mealId: meal.id,
+    })
+    setDrafts((current) => [...current, draft])
+    if (created) {
+      onMealAdded(meal.name)
     }
   }
 
@@ -248,7 +333,14 @@ export function CellEditor({
   }
 
   async function copyToOtherPlan() {
-    if (!entry || saving || !title.trim()) {
+    const copyDrafts = drafts
+      .filter((draft) => draft.title.trim())
+      .map((draft) => ({
+        title: draft.title.trim(),
+        details: draft.details?.trim() || undefined,
+        mealId: draft.mealId,
+      }))
+    if (saving || copyDrafts.length === 0) {
       return
     }
 
@@ -260,43 +352,18 @@ export function CellEditor({
     setError(undefined)
     setCopyMessage(undefined)
     try {
-      const destinationEntries = await plans.getWeek(
-        weekStart,
+      const copied = await copyCellToPlan(
+        plans,
+        date,
         destinationPlan,
+        slot,
+        copyDrafts,
+        () => window.confirm(en.editor.copyToPlanConfirm(destinationLabel)),
       )
-      const occupant = destinationEntries.find(
-        (candidate) =>
-          candidate.date === entry.date && candidate.slot === entry.slot,
-      )
-      if (
-        occupant &&
-        !window.confirm(en.editor.copyToPlanConfirm(destinationLabel))
-      ) {
+      if (!copied) {
         return
       }
 
-      const copiedTitle = title.trim()
-      const linkedMeal = mealLibrary.find(
-        (meal) => meal.name.toLowerCase() === copiedTitle.toLowerCase(),
-      )
-      const updatedAt = new Date().toISOString()
-      await plans.upsertEntry({
-        id: globalThis.crypto.randomUUID(),
-        weekStart,
-        date: entry.date,
-        plan: destinationPlan,
-        slot: entry.slot,
-        mealId:
-          linkedMeal?.id ??
-          (copiedTitle.toLowerCase() === entry.title.toLowerCase()
-            ? entry.mealId
-            : undefined),
-        title: copiedTitle,
-        details: details.trim() || undefined,
-        createdAt: updatedAt,
-        updatedAt,
-        deleted: false,
-      })
       setCopyMessage(en.editor.copyToPlanSuccess(destinationLabel))
     } catch {
       setError(en.editor.copyToPlanError)
@@ -305,41 +372,48 @@ export function CellEditor({
     }
   }
 
-  async function save() {
+  async function save(sourceDrafts: EditableDishDraft[] = drafts) {
     if (saving) {
       return
     }
 
-    const mealName = title.trim()
-    if (!mealName) {
-      setError(en.editor.mealNameRequired)
+    const expandedDrafts = expandDrafts(sourceDrafts)
+    const nonEmptyDrafts = expandedDrafts.filter((draft) => draft.title.trim())
+    if (nonEmptyDrafts.length > maxDishesPerCell) {
+      setError(en.editor.maxDishes(maxDishesPerCell))
       return
     }
 
     setSaving(true)
     setError(undefined)
     try {
-      const { meal, created } = await findOrCreateMeal(
-        meals,
-        mealName,
-        plan,
-        slot,
-      )
-      const timestamp = new Date().toISOString()
-      await plans.upsertEntry({
-        id: entry?.id ?? globalThis.crypto.randomUUID(),
-        weekStart,
-        date,
-        plan,
-        slot,
-        mealId: meal.id,
-        title: mealName,
-        details: details.trim() || undefined,
-        createdAt: entry?.createdAt ?? timestamp,
-        updatedAt: timestamp,
-        deleted: false,
-      })
-      onSaved(created ? meal.name : undefined)
+      const createdNames: string[] = []
+      const cellDrafts: CellDishDraft[] = []
+      for (const draft of nonEmptyDrafts) {
+        const { meal, created } = await findOrCreateMeal(
+          meals,
+          draft.title,
+          plan,
+          slot,
+        )
+        if (created && !createdNames.some((name) => name.toLowerCase() === meal.name.toLowerCase())) {
+          createdNames.push(meal.name)
+        }
+        cellDrafts.push({
+          id: draft.id,
+          title: meal.name,
+          details: draft.details?.trim() || undefined,
+          mealId: meal.id,
+        })
+      }
+      await plans.saveCell(date, plan, slot, cellDrafts)
+      const toastMessage =
+        createdNames.length === 1
+          ? en.meals.addedToLibrary(createdNames[0] ?? '')
+          : createdNames.length > 1
+            ? en.meals.addedMultipleToLibrary(createdNames.length)
+            : undefined
+      onSaved(toastMessage)
     } catch {
       setError(en.editor.saveError)
       setSaving(false)
@@ -347,19 +421,46 @@ export function CellEditor({
   }
 
   async function clear() {
-    if (!entry || saving) {
+    if (entries.length === 0 || saving) {
       return
     }
 
     setSaving(true)
     setError(undefined)
     try {
-      await plans.removeEntry(entry.id)
-      onCleared(entry)
+      const { deletedIds } = await plans.saveCell(date, plan, slot, [])
+      onCleared(deletedIds)
     } catch {
       setError(en.editor.clearError)
       setSaving(false)
     }
+  }
+
+  function availabilityLabel(
+    meal: Meal | undefined,
+    availability: ReturnType<typeof getMealAvailability> | undefined,
+  ): string {
+    if (!meal || !availability || availability.status === 'none') {
+      return ''
+    }
+    if (availability.status === 'ok') {
+      return `${meal.name}: ${en.meals.ingredientsInStock}`
+    }
+    const out =
+      availability.outItems.length > 0
+        ? en.meals.availabilityOut(
+            availability.outItems.length,
+            availability.outItems.map((item) => item.name).join(', '),
+          )
+        : ''
+    const low =
+      availability.lowItems.length > 0
+        ? en.meals.availabilityLow(
+            availability.lowItems.length,
+            availability.lowItems.map((item) => item.name).join(', '),
+          )
+        : ''
+    return `${meal.name}: ${[out, low].filter(Boolean).join(' · ')}`
   }
 
   const editor = (
@@ -387,133 +488,219 @@ export function CellEditor({
       }
     >
       <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
-        {entry ? en.editor.editTitle : en.editor.addTitle}
+        {entries.length > 0 ? en.editor.editTitle : en.editor.addTitle}
       </h2>
       <form
         className="mt-4 space-y-4"
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
       >
-        <div>
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label
-              htmlFor="cell-meal-name"
-              className="block text-sm font-medium text-slate-700"
-            >
-              {en.editor.mealName}
-            </label>
-            <button
-              ref={browseButtonRef}
-              type="button"
-              onClick={() => {
-                setSuggestionsOpen(false)
-                setBrowseOpen(true)
-              }}
-              className="min-h-11 rounded-lg px-3 text-sm font-medium text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-            >
-              {en.meals.browseMeals}
-            </button>
-          </div>
-          <div className="relative">
-            <input
-              ref={mealNameInputRef}
-              id="cell-meal-name"
-              type="text"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={suggestionsOpen && suggestions.length > 0}
-              aria-controls={
-                suggestionsOpen && suggestions.length > 0
-                  ? 'cell-meal-suggestions'
-                  : undefined
-              }
-              aria-activedescendant={
-                suggestionsOpen &&
-                activeSuggestionIndex >= 0 &&
-                suggestions[activeSuggestionIndex]
-                  ? `cell-meal-suggestion-${activeSuggestionIndex}`
-                  : undefined
-              }
-              autoComplete="off"
-              autoFocus
-              value={title}
-              onFocus={() => setSuggestionsOpen(true)}
-              onBlur={() => setSuggestionsOpen(false)}
-              onChange={(event) => {
-                updateTitle(event.currentTarget.value)
-                setActiveSuggestionIndex(-1)
-                setSuggestionsOpen(true)
-              }}
-              onKeyDown={handleMealNameKeyDown}
-              className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-            />
-            {suggestionsOpen && suggestions.length > 0 && (
-              <ul
-                id="cell-meal-suggestions"
-                role="listbox"
-                aria-label={en.meals.searchLabel}
-                className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+        <div className="space-y-4">
+          {drafts.map((draft, index) => {
+            const suggestions = suggestionsFor(draft)
+            const showSuggestions =
+              suggestionsOpenFor === draft.key && suggestions.length > 0
+            const rowAvailability = availabilityByDraft[index]
+            const dotClass =
+              rowAvailability?.availability?.status === 'ok'
+                ? 'bg-emerald-600'
+                : rowAvailability?.availability?.status === 'warn'
+                  ? 'bg-amber-500'
+                  : rowAvailability?.availability?.status === 'bad'
+                    ? 'bg-red-600'
+                    : ''
+            const suggestionListId = `cell-dish-suggestions-${draft.key}`
+            return (
+              <section
+                key={draft.key}
+                className="space-y-2 rounded-lg border border-slate-200 p-3"
               >
-                {suggestions.map((meal, index) => (
-                  <li
-                    key={meal.id}
-                    id={`cell-meal-suggestion-${index}`}
-                    role="option"
-                    aria-selected={activeSuggestionIndex === index}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActiveSuggestionIndex(index)}
-                    onClick={() => chooseSuggestion(meal)}
-                    className={[
-                      'cursor-pointer px-3 py-2 text-sm text-slate-800',
-                      activeSuggestionIndex === index
-                        ? 'bg-[#eef4ed]'
-                        : 'hover:bg-slate-50',
-                    ].join(' ')}
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor={`cell-dish-name-${draft.key}`}
+                    className="sr-only"
                   >
-                    <span className="block font-medium">{meal.name}</span>
-                    {(meal.favorite || meal.lastUsedAt) && (
-                      <span className="mt-0.5 block text-xs text-slate-500">
-                        {[
-                          meal.favorite ? en.meals.favoritesFilter : '',
-                          meal.lastUsedAt ? en.meals.sortRecent : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
+                    {en.editor.dishName(index + 1)}
+                  </label>
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      ref={(input) => {
+                        if (input) {
+                          nameInputRefs.current.set(draft.key, input)
+                        } else {
+                          nameInputRefs.current.delete(draft.key)
+                        }
+                      }}
+                      id={`cell-dish-name-${draft.key}`}
+                      type="text"
+                      role="combobox"
+                      aria-label={en.editor.dishName(index + 1)}
+                      aria-autocomplete="list"
+                      aria-expanded={showSuggestions}
+                      aria-controls={showSuggestions ? suggestionListId : undefined}
+                      aria-activedescendant={
+                        showSuggestions && activeSuggestionIndex >= 0
+                          ? `${suggestionListId}-${activeSuggestionIndex}`
+                          : undefined
+                      }
+                      autoComplete="off"
+                      autoFocus={index === 0 && entries.length === 0}
+                      value={draft.title}
+                      placeholder={en.editor.dishNamePlaceholder}
+                      onFocus={() => {
+                        setSuggestionsOpenFor(draft.key)
+                        setActiveSuggestionIndex(-1)
+                      }}
+                      onBlur={() => {
+                        if (suggestionsOpenFor === draft.key) {
+                          setSuggestionsOpenFor(undefined)
+                          setActiveSuggestionIndex(-1)
+                        }
+                        setDrafts((current) => expandDrafts(current))
+                      }}
+                      onChange={(event) => {
+                        updateDraft(draft.key, {
+                          title: event.currentTarget.value,
+                          mealId: undefined,
+                        })
+                        setActiveSuggestionIndex(-1)
+                      }}
+                      onKeyDown={(event) => handleNameKeyDown(event, draft)}
+                      className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                    />
+                    {showSuggestions && (
+                      <ul
+                        id={suggestionListId}
+                        role="listbox"
+                        aria-label={en.meals.searchLabel}
+                        className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+                      >
+                        {suggestions.map((meal, suggestionIndex) => (
+                          <li
+                            key={meal.id}
+                            id={`${suggestionListId}-${suggestionIndex}`}
+                            role="option"
+                            aria-selected={
+                              activeSuggestionIndex === suggestionIndex
+                            }
+                            onPointerDown={(event) => event.preventDefault()}
+                            onMouseEnter={() =>
+                              setActiveSuggestionIndex(suggestionIndex)
+                            }
+                            onClick={() => {
+                              chooseSuggestion(draft, meal)
+                              setSuggestionsOpenFor(undefined)
+                              setActiveSuggestionIndex(-1)
+                            }}
+                            className={[
+                              'cursor-pointer px-3 py-2 text-sm text-slate-800',
+                              activeSuggestionIndex === suggestionIndex
+                                ? 'bg-[#eef4ed]'
+                                : 'hover:bg-[#eef4ed]',
+                            ].join(' ')}
+                          >
+                            {meal.name}
+                          </li>
+                        ))}
+                      </ul>
                     )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                  </div>
+                  {dotClass && (
+                    <span
+                      role="img"
+                      aria-label={availabilityLabel(
+                        rowAvailability?.meal,
+                        rowAvailability?.availability,
+                      )}
+                      className={`size-2.5 shrink-0 rounded-full ${dotClass}`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    aria-label={en.editor.removeDish(draft.title || index + 1)}
+                    disabled={saving}
+                    onClick={() => removeDish(draft.key)}
+                    className="grid size-11 shrink-0 place-items-center rounded-lg text-xl text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                  >
+                    ×
+                  </button>
+                </div>
+                {draft.detailsOpen ? (
+                  <textarea
+                    aria-label={en.editor.detailsForDish(draft.title || index + 1)}
+                    rows={2}
+                    value={draft.details ?? ''}
+                    placeholder={en.editor.details}
+                    onChange={(event) =>
+                      updateDraft(draft.key, {
+                        details: event.currentTarget.value,
+                      })
+                    }
+                    className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => updateDraft(draft.key, { detailsOpen: true })}
+                    className="min-h-8 rounded px-1 text-xs font-medium text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                  >
+                    {en.editor.addDetails}
+                  </button>
+                )}
+              </section>
+            )
+          })}
         </div>
 
-        <div>
-          <label
-            htmlFor="cell-meal-details"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={addDish}
+            className="min-h-11 rounded-lg px-3 text-sm font-semibold text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
           >
-            {en.editor.details}
-          </label>
-          <textarea
-            id="cell-meal-details"
-            rows={3}
-            value={details}
-            onChange={(event) => setDetails(event.currentTarget.value)}
-            onKeyDown={handleFieldKeyDown}
-            className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-          />
+            {en.editor.addDish}
+          </button>
+          <button
+            ref={browseButtonRef}
+            type="button"
+            disabled={saving}
+            onClick={() => setBrowseOpen(true)}
+            className="min-h-11 rounded-lg px-3 text-sm font-medium text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+          >
+            {en.meals.browseMeals}
+          </button>
         </div>
 
-        {availability && availability.status !== 'none' && availabilityHint && (
-          <div className="rounded-lg bg-[#f5f7f5] p-3">
-            <p className="flex items-center gap-2 text-sm text-slate-700">
-              <span
-                aria-hidden="true"
-                className={`size-2.5 shrink-0 rounded-full ${availabilityDotClass}`}
-              />
-              {availabilityHint}
-            </p>
+        {availabilityByDraft.some(
+          ({ availability }) => availability && availability.status !== 'none',
+        ) && (
+          <div className="space-y-1 rounded-lg bg-[#f5f7f5] p-3">
+            {availabilityByDraft.map(({ meal, availability }, index) => {
+              const label = availabilityLabel(meal, availability)
+              if (!label) {
+                return null
+              }
+              const status = availability?.status
+              const dot =
+                status === 'ok'
+                  ? 'bg-emerald-600'
+                  : status === 'warn'
+                    ? 'bg-amber-500'
+                    : 'bg-red-600'
+              return (
+                <p
+                  key={drafts[index]?.key ?? index}
+                  className="flex items-start gap-2 text-xs text-slate-700"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mt-1 size-2 shrink-0 rounded-full ${dot}`}
+                  />
+                  {label}
+                </p>
+              )
+            })}
             {missingItems.length > 0 && (
               <button
                 type="button"
@@ -546,10 +733,10 @@ export function CellEditor({
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          {entry && (
+          {entries.length > 0 && (
             <button
               type="button"
-              disabled={saving || !title.trim()}
+              disabled={saving || !drafts.some((draft) => draft.title.trim())}
               onClick={() => void copyToOtherPlan()}
               className="hidden min-h-11 rounded-lg px-3 text-sm font-medium text-[#594873] hover:bg-[#f1edf6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-50 min-[900px]:inline-flex min-[900px]:items-center"
             >
@@ -560,7 +747,7 @@ export function CellEditor({
           )}
           <button
             type="button"
-            disabled={!entry || saving}
+            disabled={entries.length === 0 || saving}
             onClick={() => void clear()}
             className="min-h-11 rounded-lg px-3 text-sm font-medium text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -611,8 +798,12 @@ export function CellEditor({
         <MealPickerPanel
           plan={plan}
           slot={slot}
+          selectedDishes={drafts.map(({ title, mealId }) => ({
+            title,
+            mealId,
+          }))}
           onClose={closeMealPicker}
-          onSelect={chooseMealFromPicker}
+          onToggle={toggleMealFromPicker}
         />
       )}
     </>,

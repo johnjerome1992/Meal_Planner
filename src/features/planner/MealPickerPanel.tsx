@@ -12,13 +12,15 @@ type MealFilter = 'all' | 'favorites' | 'recent' | MealSlot
 export function MealPickerPanel({
   plan,
   slot,
+  selectedDishes,
   onClose,
-  onSelect,
+  onToggle,
 }: {
   plan: PlanType
   slot: MealSlot
+  selectedDishes: Array<{ title: string; mealId?: string }>
   onClose: () => void
-  onSelect: (meal: Meal, created: boolean) => void
+  onToggle: (meal: Meal, created: boolean) => void
 }) {
   const { meals: mealRepository } = useRepositories()
   const meals = useMeals()
@@ -125,7 +127,11 @@ export function MealPickerPanel({
       if (!savedMeal) {
         throw new Error('The new meal could not be loaded after saving.')
       }
-      onSelect(savedMeal, true)
+      onToggle(savedMeal, true)
+      setQuickAddOpen(false)
+      setNewName('')
+      setNewNotes('')
+      setCreating(false)
     } catch {
       setError(en.meals.saveError)
       setCreating(false)
@@ -160,16 +166,25 @@ export function MealPickerPanel({
               {slotLabel} · {planLabel}
             </p>
           </div>
-          <button
-            type="button"
-            aria-label={en.meals.closePicker}
-            onClick={onClose}
-            className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
-          >
-            <span aria-hidden="true" className="text-xl">
-              ×
-            </span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-11 rounded-lg px-3 text-sm font-semibold text-[#355d3d] hover:bg-[#eef4ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+            >
+              {en.meals.pickerDone}
+            </button>
+            <button
+              type="button"
+              aria-label={en.meals.closePicker}
+              onClick={onClose}
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+            >
+              <span aria-hidden="true" className="text-xl">
+                ×
+              </span>
+            </button>
+          </div>
         </header>
 
         <div className="space-y-3 border-b border-slate-200 px-5 py-4">
@@ -226,6 +241,12 @@ export function MealPickerPanel({
           ) : (
             <ul className="divide-y divide-slate-100">
               {visibleMeals.map((meal) => {
+                const isSelected = selectedDishes.some(
+                  (dish) =>
+                    dish.mealId === meal.id ||
+                    dish.title.trim().toLowerCase() ===
+                      meal.name.trim().toLowerCase(),
+                )
                 const availability =
                   pantryItems === undefined
                     ? undefined
@@ -262,11 +283,22 @@ export function MealPickerPanel({
                   >
                     <button
                       type="button"
-                      onClick={() => onSelect(meal, false)}
+                      aria-pressed={isSelected}
+                      onClick={() => onToggle(meal, false)}
                       className="min-h-11 min-w-0 flex-1 rounded-lg py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
                     >
-                      <span className="block font-semibold text-slate-900">
-                        {meal.name}
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="block font-semibold text-slate-900">
+                          {meal.name}
+                        </span>
+                        {isSelected && (
+                          <span
+                            aria-hidden="true"
+                            className="shrink-0 font-semibold text-[#355d3d]"
+                          >
+                            ✓
+                          </span>
+                        )}
                       </span>
                       {meal.notes && (
                         <span className="mt-0.5 line-clamp-2 block text-sm text-slate-500">

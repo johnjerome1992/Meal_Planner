@@ -21,11 +21,8 @@ export function WeekUndoToast({
     }
 
     setRestoring(true)
-    const updatedAt = new Date().toISOString()
     try {
-      for (const entry of entries) {
-        await plans.upsertEntry({ ...entry, updatedAt, deleted: false })
-      }
+      await plans.restoreEntries(entries.map((entry) => entry.id))
       onDismiss()
     } catch {
       setFailed(true)

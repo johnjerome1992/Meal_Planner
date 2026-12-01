@@ -2,6 +2,8 @@ import { format, parseISO } from 'date-fns'
 import { useCallback, useRef, useState } from 'react'
 import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
 import { Toast } from '../../components/Toast'
+import { useMeals, usePantryItems } from '../../data/hooks'
+import { getCellAvailability } from '../../lib/availability'
 import { getWeekDays } from '../../lib/dates'
 import { en } from '../../i18n/en'
 import { CellEditor } from './CellEditor'
@@ -32,8 +34,10 @@ export function WeekGrid({
   isEmptyWeek?: boolean
 }) {
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null)
-  const [undoEntry, setUndoEntry] = useState<PlanEntry | null>(null)
-  const [addedMealName, setAddedMealName] = useState<string>()
+  const [undoEntryIds, setUndoEntryIds] = useState<string[] | null>(null)
+  const [addedMealToast, setAddedMealToast] = useState<string>()
+  const meals = useMeals() ?? []
+  const pantryItems = usePantryItems() ?? []
   const [activeCellKey, setActiveCellKey] = useState(() =>
     getCellKey(weekStart, mealSlots[0]?.slot ?? 'breakfast'),
   )
@@ -50,9 +54,18 @@ export function WeekGrid({
   const tabStopCellKey = activeCellIsInWeek
     ? activeCellKey
     : getCellKey(days[0] ?? weekStart, firstSlot)
-  const entriesByCell = new Map(
-    entries.map((entry) => [getCellKey(entry.date, entry.slot), entry]),
-  )
+  const entriesByCell = new Map<string, PlanEntry[]>()
+  for (const entry of entries) {
+    const key = getCellKey(entry.date, entry.slot)
+    entriesByCell.set(key, [...(entriesByCell.get(key) ?? []), entry])
+  }
+  for (const cellEntries of entriesByCell.values()) {
+    cellEntries.sort(
+      (first, second) =>
+        first.order - second.order ||
+        first.createdAt.localeCompare(second.createdAt),
+    )
+  }
 
   const weekdayFormatter = new Intl.DateTimeFormat(locale, {
     weekday: 'short',
@@ -67,33 +80,33 @@ export function WeekGrid({
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
-  const handleSaved = useCallback((name?: string) => {
+  const handleSaved = useCallback((toastMessage?: string) => {
     setEditingCell(null)
-    if (name) {
-      setUndoEntry(null)
-      setAddedMealName(name)
+    setAddedMealToast(toastMessage)
+    if (toastMessage) {
+      setUndoEntryIds(null)
     }
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
   const handleMealAdded = useCallback((name: string) => {
-    setUndoEntry(null)
-    setAddedMealName(name)
+    setUndoEntryIds(null)
+    setAddedMealToast(en.meals.addedToLibrary(name))
   }, [])
 
-  const handleCleared = useCallback((entry: PlanEntry) => {
+  const handleCleared = useCallback((ids: string[]) => {
     setEditingCell(null)
-    setUndoEntry(entry)
-    setAddedMealName(undefined)
+    setUndoEntryIds(ids)
+    setAddedMealToast(undefined)
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
   const dismissUndo = useCallback(() => {
-    setUndoEntry(null)
+    setUndoEntryIds(null)
   }, [])
 
-  const dismissAddedMeal = useCallback(() => {
-    setAddedMealName(undefined)
+  const dismissAddedMealToast = useCallback(() => {
+    setAddedMealToast(undefined)
   }, [])
 
   function openCell(date: string, slot: MealSlot, button: HTMLButtonElement) {
@@ -221,7 +234,30 @@ export function WeekGrid({
                   {label}
                 </th>
                 {days.map((day) => {
-                  const entry = entriesByCell.get(getCellKey(day, slot))
+                  const cellEntries = entriesByCell.get(getCellKey(day, slot)) ?? []
+                  const visibleEntries = cellEntries.slice(0, 4)
+                  const moreCount = cellEntries.length - visibleEntries.length
+                  const availability = getCellAvailability(
+                    cellEntries,
+                    meals,
+                    pantryItems,
+                  )
+                  const availabilityLabel =
+                    availability.status === 'bad'
+                      ? en.meals.availabilityBad
+                      : availability.status === 'warn'
+                        ? en.meals.availabilityWarn
+                        : availability.status === 'ok'
+                          ? en.meals.ingredientsInStock
+                          : undefined
+                  const availabilityDotClass =
+                    availability.status === 'bad'
+                      ? 'bg-red-600'
+                      : availability.status === 'warn'
+                        ? 'bg-amber-500'
+                        : availability.status === 'ok'
+                          ? 'bg-emerald-600'
+                          : ''
                   const isToday = day === today
                   const date = parseISO(day)
                   const cellKey = getCellKey(day, slot)
@@ -229,8 +265,12 @@ export function WeekGrid({
                     en.planner.editEntryLabel,
                     `${weekdayFormatter.format(date)} ${dateFormatter.format(date)}`,
                     label,
-                    entry?.title ?? en.planner.emptyCell,
-                  ].join(': ')
+                    cellEntries.map((entry) => entry.title).join(', ') ||
+                      en.planner.emptyCell,
+                    availabilityLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(': ')
 
                   return (
                     <td
@@ -256,19 +296,36 @@ export function WeekGrid({
                         onClick={(event) =>
                           openCell(day, slot, event.currentTarget)
                         }
-                        className="flex min-h-24 w-full flex-col rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                        className="relative flex min-h-24 w-full flex-col rounded-lg px-2 py-1 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
                       >
-                        {entry ? (
-                          <>
-                            <span className="break-words text-sm font-semibold text-slate-900">
-                              {entry.title}
+                        {cellEntries.length === 1 && cellEntries[0] ? (
+                          <span className="w-full pr-5">
+                            <span className="block break-words text-sm font-semibold text-slate-900">
+                              {cellEntries[0].title}
                             </span>
-                            {entry.details && (
-                              <span className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">
-                                {entry.details}
+                            {cellEntries[0].details && (
+                              <span className="mt-1 line-clamp-2 block text-xs leading-5 text-slate-500">
+                                {cellEntries[0].details}
                               </span>
                             )}
-                          </>
+                          </span>
+                        ) : cellEntries.length > 1 ? (
+                          <span className="w-full pr-5">
+                            {visibleEntries.map((entry) => (
+                              <span
+                                key={entry.id}
+                                title={entry.title}
+                                className="block truncate text-sm font-semibold text-slate-900"
+                              >
+                                {entry.title}
+                              </span>
+                            ))}
+                            {moreCount > 0 && (
+                              <span className="block text-xs font-medium text-slate-500">
+                                {en.planner.moreDishes(moreCount)}
+                              </span>
+                            )}
+                          </span>
                         ) : (
                           <span className="grid min-h-24 w-full place-items-center">
                             <span
@@ -279,15 +336,20 @@ export function WeekGrid({
                             </span>
                           </span>
                         )}
+                        {availabilityDotClass && (
+                          <span
+                            aria-hidden="true"
+                            className={`absolute right-3 top-3 size-2.5 rounded-full ${availabilityDotClass}`}
+                          />
+                        )}
                       </button>
                       {editingCell?.date === day && editingCell.slot === slot && (
                         <CellEditor
                           key={getCellKey(day, slot)}
                           date={day}
-                          weekStart={weekStart}
                           plan={plan}
                           slot={slot}
-                          entry={entry}
+                          entries={cellEntries}
                           anchor={editingCell.anchor}
                           onCancel={closeEditor}
                           onSaved={handleSaved}
@@ -304,18 +366,18 @@ export function WeekGrid({
         </table>
       </div>
 
-      {undoEntry && (
+      {undoEntryIds && undoEntryIds.length > 0 && (
         <PlanEntryUndoToast
-          key={undoEntry.id}
-          entry={undoEntry}
+          key={undoEntryIds.join('|')}
+          entryIds={undoEntryIds}
           onDismiss={dismissUndo}
         />
       )}
-      {addedMealName && (
+      {addedMealToast && (
         <Toast
-          key={addedMealName}
-          message={en.meals.addedToLibrary(addedMealName)}
-          onDismiss={dismissAddedMeal}
+          key={addedMealToast}
+          message={addedMealToast}
+          onDismiss={dismissAddedMealToast}
         />
       )}
     </>

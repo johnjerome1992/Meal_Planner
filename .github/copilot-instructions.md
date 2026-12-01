@@ -9,3 +9,9 @@
 - At the end of each phase, give me a short plain-language checklist of how to test it manually in the browser.
 - The user is not a programmer: explain what you changed in simple terms, and give exact PowerShell commands when something must be run.
 - Windows environment: use PowerShell-compatible commands.
+
+# Dishes change (see SPEC_DISHES.md)
+- SPEC_DISHES.md overrides SPEC.md where they differ.
+- A meal slot cell (date + plan + slot) can contain MULTIPLE PlanEntry records (one per dish). Never assume one entry per cell, and never match entries by date+plan+slot when saving; match by id.
+- In the UI the library items are called "Dishes". In code keep the existing names (Meal, mealId, MealsPage...). Do not rename code identifiers.
+- There is no real data to preserve. If the database schema must change, change it directly; I will clear the browser's site data.

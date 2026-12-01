@@ -57,18 +57,30 @@ export function PrintView({
   return (
     <div className="print-only">
       {plans.map(({ plan, entries }) => {
-        const entriesByCell = new Map(
-          entries.map((entry) => [`${entry.date}|${entry.slot}`, entry]),
-        )
+        const entriesByCell = new Map<string, PlanEntry[]>()
+        for (const entry of entries) {
+          const cellKey = `${entry.date}|${entry.slot}`
+          entriesByCell.set(cellKey, [
+            ...(entriesByCell.get(cellKey) ?? []),
+            entry,
+          ])
+        }
+        for (const cellEntries of entriesByCell.values()) {
+          cellEntries.sort(
+            (first, second) =>
+              first.order - second.order ||
+              first.createdAt.localeCompare(second.createdAt),
+          )
+        }
         const planLabel = getPlanLabel(plan)
 
         return (
           <section
             key={plan}
             className="print-plan-page"
-            aria-label={`${planLabel} meal plan`}
+            aria-label={`${planLabel} dish plan`}
           >
-            <h1>{`${planLabel} meal plan: ${weekLabel}`}</h1>
+            <h1>{`${planLabel} dish plan: ${weekLabel}`}</h1>
             <table>
               <colgroup>
                 <col className="print-slot-column" />
@@ -95,15 +107,16 @@ export function PrintView({
                   <tr key={slot}>
                     <th scope="row">{label}</th>
                     {days.map((day) => {
-                      const entry = entriesByCell.get(`${day}|${slot}`)
+                      const cellEntries =
+                        entriesByCell.get(`${day}|${slot}`) ?? []
                       return (
                         <td key={day}>
-                          {entry && (
-                            <>
+                          {cellEntries.map((entry) => (
+                            <div className="print-dish" key={entry.id}>
                               <strong>{entry.title}</strong>
                               {entry.details && <p>{entry.details}</p>}
-                            </>
-                          )}
+                            </div>
+                          ))}
                         </td>
                       )
                     })}
