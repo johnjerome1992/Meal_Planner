@@ -15,3 +15,11 @@
 - A meal slot cell (date + plan + slot) can contain MULTIPLE PlanEntry records (one per dish). Never assume one entry per cell, and never match entries by date+plan+slot when saving; match by id.
 - In the UI the library items are called "Dishes". In code keep the existing names (Meal, mealId, MealsPage...). Do not rename code identifiers.
 - There is no real data to preserve. If the database schema must change, change it directly; I will clear the browser's site data.
+
+# Online sync (see SPEC_SYNC.md)
+- SPEC_SYNC.md overrides the other specs where they differ.
+- Data lives in Supabase. Use only the publishable (anon) key from env vars VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY. NEVER use, ask for or commit the service_role/secret key, and never commit .env.local.
+- The UI must never call Supabase directly; use the repository interfaces and hooks.
+- All access control is done by RLS and the SQL functions in supabase/schema.sql. Do not weaken policies to make something work; tell me instead.
+- Never hard-delete rows; use the deleted flag.
+- Keep code identifiers (Meal, mealId, ...) as they are; the UI says "Dishes".
