@@ -2,11 +2,13 @@ import { useEffect, useState, type ChangeEvent } from 'react'
 import packageInfo from '../../../package.json'
 import { PageTitle } from '../../components/PageTitle'
 import { useRepositories } from '../../data/DataProvider'
+import { useAuthSession } from '../household/AuthProvider'
 import { exportBackup, importBackup, type ImportMode } from '../../data/backup'
 import { en } from '../../i18n/en'
 
 export function SettingsPage() {
   const { settings } = useRepositories()
+  const session = useAuthSession()
   const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>()
   const [settingsReady, setSettingsReady] = useState(false)
   const [savingWeekStart, setSavingWeekStart] = useState(false)
@@ -135,6 +137,10 @@ export function SettingsPage() {
       <PageTitle id="settings-title" title={en.navigation.settings} />
 
       <div className="mt-6 max-w-3xl space-y-5">
+        <p className="text-xs text-slate-500">
+          Signed in anonymously: {session.user.id.slice(0, 8)}
+        </p>
+
         <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-slate-900">
             {en.settings.weekStartTitle}
