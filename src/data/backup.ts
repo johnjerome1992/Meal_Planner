@@ -26,6 +26,32 @@ export interface MealPlannerBackup {
   }
 }
 
+type BackupRecords = Pick<
+  MealPlannerBackup['data'],
+  'meals' | 'pantry' | 'planEntries'
+>
+
+type ExistingRecords = BackupRecords
+
+interface PreparedRecord<T> {
+  sourceId: string
+  source: T
+  record: T
+}
+
+interface PreparedPlanEntry {
+  source: PlanEntry
+  record: PlanEntry
+}
+
+export interface PreparedBackupImport {
+  pantry: PreparedRecord<PantryItem>[]
+  meals: PreparedRecord<Meal>[]
+  planEntries: PreparedPlanEntry[]
+  pantryIds: Map<string, string>
+  mealIds: Map<string, string>
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -177,6 +203,120 @@ function parseBackup(contents: string): MealPlannerBackup {
   }
 }
 
+function assignImportId(
+  sourceId: string,
+  usedIds: Set<string>,
+  createId: () => string,
+): string {
+  if (!usedIds.has(sourceId)) {
+    usedIds.add(sourceId)
+    return sourceId
+  }
+
+  let newId = createId()
+  while (usedIds.has(newId)) {
+    newId = createId()
+  }
+  usedIds.add(newId)
+  return newId
+}
+
+function planEntryKey(entry: PlanEntry): string {
+  return JSON.stringify([entry.date, entry.plan, entry.slot, entry.title])
+}
+
+export function prepareBackupImport(
+  backup: BackupRecords,
+  current: ExistingRecords,
+  mode: ImportMode,
+  createId: () => string = () => globalThis.crypto.randomUUID(),
+): PreparedBackupImport {
+  const currentPantry = current.pantry.filter((item) => !item.deleted)
+  const currentMeals = current.meals.filter((meal) => !meal.deleted)
+  const currentEntries = current.planEntries.filter((entry) => !entry.deleted)
+  const pantryIds = new Map<string, string>()
+  const mealIds = new Map<string, string>()
+  const pantryByName = new Map<string, PantryItem>()
+  const mealsByName = new Map<string, Meal>()
+  const usedPantryIds = new Set(current.pantry.map((item) => item.id))
+  const usedMealIds = new Set(current.meals.map((meal) => meal.id))
+  const usedEntryIds = new Set(current.planEntries.map((entry) => entry.id))
+  const pantryToImport: PreparedRecord<PantryItem>[] = []
+  const mealsToImport: PreparedRecord<Meal>[] = []
+  const entriesToImport: PreparedPlanEntry[] = []
+
+  if (mode === 'merge') {
+    for (const item of currentPantry) {
+      pantryByName.set(item.name.toLowerCase(), item)
+      pantryIds.set(item.id, item.id)
+    }
+    for (const meal of currentMeals) {
+      mealsByName.set(meal.name.toLowerCase(), meal)
+      mealIds.set(meal.id, meal.id)
+    }
+  }
+
+  for (const source of backup.pantry.filter((item) => !item.deleted)) {
+    const existing = pantryByName.get(source.name.toLowerCase())
+    if (existing) {
+      pantryIds.set(source.id, existing.id)
+      continue
+    }
+
+    const id = assignImportId(source.id, usedPantryIds, createId)
+    const record = { ...source, id, deleted: false }
+    pantryIds.set(source.id, id)
+    pantryByName.set(record.name.toLowerCase(), record)
+    pantryToImport.push({ sourceId: source.id, source, record })
+  }
+
+  for (const source of backup.meals.filter((meal) => !meal.deleted)) {
+    const existing = mealsByName.get(source.name.toLowerCase())
+    if (existing) {
+      mealIds.set(source.id, existing.id)
+      continue
+    }
+
+    const id = assignImportId(source.id, usedMealIds, createId)
+    const ingredientIds = source.ingredientIds.flatMap((pantryId) => {
+      const mappedId = pantryIds.get(pantryId)
+      return mappedId ? [mappedId] : []
+    })
+    const record = { ...source, id, ingredientIds, deleted: false }
+    mealIds.set(source.id, id)
+    mealsByName.set(record.name.toLowerCase(), record)
+    mealsToImport.push({ sourceId: source.id, source, record })
+  }
+
+  const existingEntryKeys = new Set(
+    mode === 'merge' ? currentEntries.map(planEntryKey) : [],
+  )
+  for (const source of backup.planEntries.filter((entry) => !entry.deleted)) {
+    const key = planEntryKey(source)
+    if (existingEntryKeys.has(key)) {
+      continue
+    }
+
+    existingEntryKeys.add(key)
+    const id = assignImportId(source.id, usedEntryIds, createId)
+    const record = {
+      ...source,
+      id,
+      mealId: source.mealId ? mealIds.get(source.mealId) : undefined,
+      deleted: false,
+    }
+    entriesToImport.push({ source, record })
+  }
+
+  return {
+    pantry: pantryToImport,
+    meals: mealsToImport,
+    planEntries: entriesToImport,
+    pantryIds,
+    mealIds,
+  }
+}
+
 export async function exportBackup(
   repositories: Repositories,
 ): Promise<MealPlannerBackup> {
@@ -191,7 +331,70 @@ export async function exportBackup(
     format: backupFormat,
     schemaVersion,
     exportedAt: new Date().toISOString(),
-    data: { meals, pantry, planEntries, settings },
+    data: {
+      meals: meals.filter((meal) => !meal.deleted),
+      pantry: pantry
+        .filter((item) => !item.deleted)
+        .map((item) => ({ ...item, bought: item.bought ?? false })),
+      planEntries: planEntries.filter((entry) => !entry.deleted),
+      settings,
+    },
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === '23505'
+  )
+}
+
+async function upsertMealWithCollisionRetry(
+  repositories: Repositories,
+  meal: Meal,
+  createId: () => string,
+): Promise<Meal> {
+  try {
+    return (await repositories.meals.upsert(meal)) ?? meal
+  } catch (error) {
+    if (!isUniqueViolation(error)) {
+      throw error
+    }
+    const replacement = { ...meal, id: createId() }
+    return (await repositories.meals.upsert(replacement)) ?? replacement
+  }
+}
+
+async function upsertPantryWithCollisionRetry(
+  repositories: Repositories,
+  item: PantryItem,
+  createId: () => string,
+): Promise<PantryItem> {
+  try {
+    return (await repositories.pantry.upsert(item)) ?? item
+  } catch (error) {
+    if (!isUniqueViolation(error)) {
+      throw error
+    }
+    const replacement = { ...item, id: createId() }
+    return (await repositories.pantry.upsert(replacement)) ?? replacement
+  }
+}
+
+async function upsertPlanEntryWithCollisionRetry(
+  repositories: Repositories,
+  entry: PlanEntry,
+  createId: () => string,
+): Promise<void> {
+  try {
+    await repositories.plans.upsertEntry(entry)
+  } catch (error) {
+    if (!isUniqueViolation(error)) {
+      throw error
+    }
+    await repositories.plans.upsertEntry({ ...entry, id: createId() })
   }
 }
 
@@ -203,12 +406,24 @@ export async function importBackup(
   const backup = parseBackup(contents)
   assertOnline()
 
+  const [currentMeals, currentPantry, currentEntries] = await Promise.all([
+    repositories.meals.list(),
+    repositories.pantry.list(),
+    repositories.plans.listAll(),
+  ])
+  const createId = () => globalThis.crypto.randomUUID()
+  const prepared = prepareBackupImport(
+    backup.data,
+    {
+      meals: currentMeals,
+      pantry: currentPantry,
+      planEntries: currentEntries,
+    },
+    mode,
+    createId,
+  )
+
   if (mode === 'replace') {
-    const [currentMeals, currentPantry, currentEntries] = await Promise.all([
-      repositories.meals.list(),
-      repositories.pantry.list(),
-      repositories.plans.listAll(),
-    ])
     for (const entry of currentEntries) {
       await repositories.plans.removeEntry(entry.id)
     }
@@ -220,30 +435,41 @@ export async function importBackup(
     }
   }
 
-  const pantryIds = new Map<string, string>()
-  for (const item of backup.data.pantry) {
-    const savedItem = await repositories.pantry.upsert(item)
-    pantryIds.set(item.id, savedItem?.id ?? item.id)
+  for (const { sourceId, record } of prepared.pantry) {
+    const savedItem = await upsertPantryWithCollisionRetry(
+      repositories,
+      record,
+      createId,
+    )
+    prepared.pantryIds.set(sourceId, savedItem.id)
   }
 
-  const mealIds = new Map<string, string>()
-  for (const meal of backup.data.meals) {
-    const savedMeal = await repositories.meals.upsert({
-      ...meal,
-      ingredientIds: meal.ingredientIds.map(
-        (id) => pantryIds.get(id) ?? id,
-      ),
-    })
-    mealIds.set(meal.id, savedMeal?.id ?? meal.id)
+  for (const { sourceId, source, record } of prepared.meals) {
+    const savedMeal = await upsertMealWithCollisionRetry(
+      repositories,
+      {
+        ...record,
+        ingredientIds: source.ingredientIds.flatMap((pantryId) => {
+          const mappedId = prepared.pantryIds.get(pantryId)
+          return mappedId ? [mappedId] : []
+        }),
+      },
+      createId,
+    )
+    prepared.mealIds.set(sourceId, savedMeal.id)
   }
 
-  for (const entry of backup.data.planEntries) {
-    await repositories.plans.upsertEntry({
-      ...entry,
-      mealId: entry.mealId
-        ? mealIds.get(entry.mealId) ?? entry.mealId
-        : undefined,
-    })
+  for (const { source, record } of prepared.planEntries) {
+    await upsertPlanEntryWithCollisionRetry(
+      repositories,
+      {
+        ...record,
+        mealId: source.mealId
+          ? prepared.mealIds.get(source.mealId)
+          : undefined,
+      },
+      createId,
+    )
   }
 
   await repositories.settings.update({

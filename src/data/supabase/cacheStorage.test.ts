@@ -1,14 +1,15 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import { MealPlannerDatabase } from './data/dexie/db'
+import { MealPlannerDatabase } from '../dexie/db'
 
-describe('IndexedDB test setup', () => {
-  it('stores and reads a record through Dexie', async () => {
+describe('Dexie cache storage', () => {
+  it('stores and reads cache records without old domain tables', async () => {
     const database = new MealPlannerDatabase(
       `meal-planner-test-${crypto.randomUUID()}`,
     )
 
     try {
+      expect(database.tables.map((table) => table.name)).toEqual(['cache'])
       await database.cache.put({
         key: 'meals:test',
         value: [{ id: 'meal-1', name: 'Pasta' }],

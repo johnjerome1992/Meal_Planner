@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { assertOnline, OfflineError } from './offline'
+import {
+  assertOnline,
+  OfflineError,
+  setNetworkUnavailable,
+} from './offline'
 
 describe('assertOnline', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    setNetworkUnavailable(false)
   })
 
   it('throws OfflineError when the browser is offline', () => {
@@ -16,5 +21,12 @@ describe('assertOnline', () => {
     vi.stubGlobal('navigator', { onLine: true })
 
     expect(() => assertOnline()).not.toThrow()
+  })
+
+  it('shows the offline error after a network failure marks connectivity unavailable', () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    setNetworkUnavailable(true)
+
+    expect(() => assertOnline()).toThrow(OfflineError)
   })
 })

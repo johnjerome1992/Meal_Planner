@@ -4,7 +4,13 @@ export type ChangeTable =
   | 'plan_entries'
   | 'household_settings'
 
-type Listener = () => void
+export interface TableChangeEvent {
+  source: 'local' | 'remote'
+  newRecord?: unknown
+  oldRecord?: unknown
+}
+
+type Listener = (event: TableChangeEvent) => void
 
 const listeners = new Map<ChangeTable, Set<Listener>>()
 
@@ -22,7 +28,7 @@ export const changeBus = {
     }
   },
 
-  emit(table: ChangeTable): void {
-    listeners.get(table)?.forEach((listener) => listener())
+  emit(table: ChangeTable, event: TableChangeEvent = { source: 'local' }): void {
+    listeners.get(table)?.forEach((listener) => listener(event))
   },
 }

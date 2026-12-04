@@ -125,12 +125,13 @@ export function MealPickerPanel({
       deleted: false,
     }
     try {
-      await mealRepository.upsert(meal)
-      const savedMeal = await mealRepository.get(meal.id)
+      const upsertedMeal = await mealRepository.upsert(meal)
+      const savedMeal =
+        upsertedMeal ?? (await mealRepository.findByName(name))
       if (!savedMeal) {
         throw new Error('The new meal could not be loaded after saving.')
       }
-      onToggle(savedMeal, true)
+      onToggle(savedMeal, savedMeal.id === meal.id)
       setQuickAddOpen(false)
       setNewName('')
       setNewNotes('')

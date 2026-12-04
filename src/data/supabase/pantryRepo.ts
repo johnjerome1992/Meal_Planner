@@ -1,5 +1,6 @@
 import type { PantryRepository } from '../repositories'
 import type { PantryItem } from '../../types/models'
+import { normalizePantryItem } from '../../lib/pantryItem'
 import { changeBus } from './changeBus'
 import { getSupabaseClient } from './client'
 import {
@@ -43,10 +44,7 @@ export class SupabasePantryRepository implements PantryRepository {
 
   async upsert(item: PantryItem): Promise<PantryItem> {
     assertOnline()
-    const savedItem = {
-      ...item,
-      bought: item.needsToBuy ? item.bought : false,
-    }
+    const savedItem = normalizePantryItem(item)
     const { data, error } = await getSupabaseClient()
       .from('pantry_items')
       .upsert(pantryItemToRow(savedItem, this.householdId), {

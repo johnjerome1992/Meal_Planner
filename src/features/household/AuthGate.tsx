@@ -9,6 +9,11 @@ import {
 import { Outlet } from 'react-router-dom'
 import { useAuthSession } from './AuthProvider'
 import { getMyHousehold, type Household } from '../../data/supabase/household'
+import { clearHouseholdCache } from '../../data/supabase/cache'
+import {
+  isNetworkFailure,
+  setNetworkUnavailable,
+} from '../../data/supabase/offline'
 
 const ACTIVE_HOUSEHOLD_KEY = 'meal-planner.active-household-id'
 const CACHED_HOUSEHOLD_KEY = 'meal-planner.cached-household'
@@ -75,9 +80,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     let currentHousehold: Household | null
     try {
       currentHousehold = await getMyHousehold(session.user.id, preferredId)
+      setNetworkUnavailable(false)
     } catch (cause: unknown) {
       const cachedHousehold = getCachedHousehold(preferredId)
-      if (!navigator.onLine && cachedHousehold) {
+      const networkUnavailable =
+        !navigator.onLine || isNetworkFailure(cause)
+      if (networkUnavailable) {
+        setNetworkUnavailable(true)
+      }
+      if (cachedHousehold && networkUnavailable) {
         setHousehold(cachedHousehold)
         return
       }
@@ -93,6 +104,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     } else {
       window.localStorage.removeItem(ACTIVE_HOUSEHOLD_KEY)
       window.localStorage.removeItem(CACHED_HOUSEHOLD_KEY)
+      if (preferredId) {
+        await clearHouseholdCache(preferredId)
+      }
     }
 
     setHousehold(currentHousehold)
@@ -104,6 +118,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         session.user.id,
         householdId,
       )
+      setNetworkUnavailable(false)
 
       if (!currentHousehold || currentHousehold.id !== householdId) {
         throw new Error('You are no longer a member of that household.')
@@ -120,11 +135,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
     [session.user.id],
   )
 
-  const clearHousehold = useCallback(() => {
+  const clearHousehold = useCallback(async () => {
+    const householdId =
+      window.localStorage.getItem(ACTIVE_HOUSEHOLD_KEY) ?? household?.id
     window.localStorage.removeItem(ACTIVE_HOUSEHOLD_KEY)
     window.localStorage.removeItem(CACHED_HOUSEHOLD_KEY)
     setHousehold(null)
-  }, [])
+    if (householdId) {
+      await clearHouseholdCache(householdId)
+    }
+  }, [household?.id])
 
   useEffect(() => {
     let active = true

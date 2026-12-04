@@ -14,6 +14,11 @@ export const en = {
     offlineBanner: 'Offline: showing last saved data. Editing is paused.',
     offlineWriteError: "You're offline. Changes can't be saved right now.",
   },
+  pwa: {
+    updateAvailable: 'A new version is available.',
+    reload: 'Reload',
+    updateError: 'The update could not be applied. Please try reloading.',
+  },
   data: {
     refreshError: "We couldn't refresh this data. Please try again.",
     retry: 'Retry',
@@ -131,11 +136,11 @@ export const en = {
     importButton: 'Import data',
     importTitle: 'Import backup?',
     importConfirmation: (name: string) =>
-      `Import “${name}”? Choose how to apply the backup.`,
+      `Import “${name}”? This change affects everyone in the household. Choose how to apply the backup.`,
     replaceDescription:
-      'Replace soft-deletes the household’s current dishes, pantry items, and plans before importing. This affects everyone in the household.',
+      'Replace soft-deletes the household’s current dishes, pantry items, and plans before importing the backup.',
     mergeDescription:
-      'Merge keeps records not in the backup and adds or updates records by ID. Backup settings replace current settings.',
+      'Merge keeps current records and adds missing ones. Dishes and pantry items match by name (case-insensitive); planned dishes match by date, plan, slot, and title. Backup settings replace current settings.',
     replace: 'Replace',
     merge: 'Merge',
     importing: 'Importing…',
@@ -282,6 +287,8 @@ export const en = {
   editor: {
     addTitle: 'Add dishes to planner',
     editTitle: 'Edit dishes in cell',
+    remoteCellChange:
+      'Someone else changed this cell; their dishes will be kept.',
     mealName: 'Dish name',
     dishName: (index: number) => `Dish name ${index}`,
     dishNamePlaceholder: 'Dish name',

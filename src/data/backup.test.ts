@@ -6,7 +6,11 @@ import type {
   PlanEntry,
 } from '../types/models'
 import type { Repositories } from './repositories'
-import { exportBackup, importBackup } from './backup'
+import {
+  exportBackup,
+  importBackup,
+  prepareBackupImport,
+} from './backup'
 
 interface BackupState {
   meals: Meal[]
@@ -190,9 +194,15 @@ describe('backup import and export', () => {
 
   it('exports and restores data through repositories, soft-deleting replaced records', async () => {
     const source = createRepositories({
-      meals: [meal],
-      pantry: [pantryItem],
-      planEntries: [planEntry],
+      meals: [meal, { ...meal, id: 'deleted-meal', deleted: true }],
+      pantry: [
+        pantryItem,
+        { ...pantryItem, id: 'deleted-pantry', deleted: true },
+      ],
+      planEntries: [
+        planEntry,
+        { ...planEntry, id: 'deleted-entry', deleted: true },
+      ],
       settings,
     })
     const target = createRepositories({
@@ -200,6 +210,9 @@ describe('backup import and export', () => {
     })
 
     const backup = await exportBackup(source.repositories)
+    expect(backup.data.meals).toEqual([meal])
+    expect(backup.data.pantry).toEqual([pantryItem])
+    expect(backup.data.planEntries).toEqual([planEntry])
     const restoredSettings = await importBackup(
       JSON.stringify(backup),
       'replace',
@@ -220,15 +233,26 @@ describe('backup import and export', () => {
   })
 
   it('remaps imported dish and ingredient references to matching household records', async () => {
-    const existingPantry = { ...pantryItem, id: 'household-pantry' }
+    const existingPantry = {
+      ...pantryItem,
+      id: 'household-pantry',
+      name: 'tomatoes',
+    }
     const existingMeal = {
       ...meal,
       id: 'household-meal',
+      name: 'pAsTa',
       ingredientIds: [existingPantry.id],
+    }
+    const existingEntry = {
+      ...planEntry,
+      id: 'household-entry',
+      mealId: existingMeal.id,
     }
     const target = createRepositories({
       pantry: [existingPantry],
       meals: [existingMeal],
+      planEntries: [existingEntry],
     })
     const backupSource = createRepositories({
       pantry: [pantryItem],
@@ -240,11 +264,77 @@ describe('backup import and export', () => {
     await importBackup(JSON.stringify(backup), 'merge', target.repositories)
 
     expect(await target.repositories.meals.list()).toEqual([existingMeal])
-    expect(await target.repositories.plans.listAll()).toEqual([
-      { ...planEntry, mealId: existingMeal.id },
-    ])
+    expect(await target.repositories.plans.listAll()).toEqual([existingEntry])
     expect(target.state.meals).toHaveLength(1)
     expect(target.state.pantry).toHaveLength(1)
+  })
+
+  it('adds missing merge records and maps their linked IDs', async () => {
+    const importedPantry = {
+      ...pantryItem,
+      id: 'backup-pantry',
+      name: 'Rice',
+    }
+    const importedMeal = {
+      ...meal,
+      id: 'backup-meal',
+      name: 'Rice bowl',
+      ingredientIds: [importedPantry.id],
+    }
+    const importedEntry = {
+      ...planEntry,
+      id: 'backup-entry',
+      date: '2026-01-06',
+      title: 'Rice bowl',
+      mealId: importedMeal.id,
+    }
+    const source = createRepositories({
+      pantry: [importedPantry],
+      meals: [importedMeal],
+      planEntries: [importedEntry],
+    })
+    const target = createRepositories()
+    const backup = await exportBackup(source.repositories)
+
+    await importBackup(JSON.stringify(backup), 'merge', target.repositories)
+
+    expect(await target.repositories.pantry.list()).toEqual([importedPantry])
+    expect(await target.repositories.meals.list()).toEqual([importedMeal])
+    expect(await target.repositories.plans.listAll()).toEqual([importedEntry])
+  })
+
+  it('remaps colliding IDs and their dish and pantry references', () => {
+    const generatedIds = ['new-pantry-id', 'new-meal-id', 'new-entry-id']
+    const current: BackupState = {
+      meals: [{ ...meal, name: 'Old dish' }],
+      pantry: [{ ...pantryItem, name: 'Old pantry item' }],
+      planEntries: [{ ...planEntry, title: 'Old planned dish' }],
+      settings,
+    }
+    const prepared = prepareBackupImport(
+      { meals: [meal], pantry: [pantryItem], planEntries: [planEntry] },
+      current,
+      'replace',
+      () => {
+        const id = generatedIds.shift()
+        if (!id) {
+          throw new Error('No test id is available.')
+        }
+        return id
+      },
+    )
+
+    expect(prepared.pantry[0]?.record.id).toBe('new-pantry-id')
+    expect(prepared.meals[0]?.record).toMatchObject({
+      id: 'new-meal-id',
+      ingredientIds: ['new-pantry-id'],
+    })
+    expect(prepared.planEntries[0]?.record).toMatchObject({
+      id: 'new-entry-id',
+      mealId: 'new-meal-id',
+    })
+    expect(prepared.pantryIds.get(pantryItem.id)).toBe('new-pantry-id')
+    expect(prepared.mealIds.get(meal.id)).toBe('new-meal-id')
   })
 
   it('defaults bought to false when importing a backup created before the field existed', async () => {

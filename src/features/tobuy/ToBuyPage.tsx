@@ -7,6 +7,11 @@ import { usePantryItems } from '../../data/hooks'
 import { en } from '../../i18n/en'
 import type { PantryItem } from '../../types/models'
 import { buildToBuyList, formatToBuyText } from '../../lib/toBuy'
+import {
+  markPantryItemRestocked,
+  withBought,
+  withNeedsToBuy,
+} from '../../lib/pantryItem'
 
 export function ToBuyPage() {
   const { pantry } = useRepositories()
@@ -135,12 +140,7 @@ export function ToBuyPage() {
     let restocked = 0
     try {
       for (const item of tickedItems) {
-        await pantry.upsert({
-          ...item,
-          status: 'in_stock',
-          needsToBuy: false,
-          bought: false,
-        })
+        await pantry.upsert(markPantryItemRestocked(item))
         restocked += 1
       }
       setStatus(en.toBuy.restockSuccess(restocked))
@@ -158,7 +158,7 @@ export function ToBuyPage() {
     setStatus(undefined)
     try {
       for (const item of listedItems) {
-        await pantry.upsert({ ...item, needsToBuy: false, bought: false })
+        await pantry.upsert(withNeedsToBuy(item, false))
       }
       setStatus(en.toBuy.clearSuccess)
     } catch {
@@ -169,7 +169,7 @@ export function ToBuyPage() {
   async function toggleBought(item: PantryItem, checked: boolean) {
     setError(undefined)
     try {
-      await pantry.upsert({ ...item, bought: checked })
+      await pantry.upsert(withBought(item, checked))
     } catch {
       setError(en.toBuy.saveError)
     }

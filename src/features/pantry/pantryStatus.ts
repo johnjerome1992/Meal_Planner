@@ -1,10 +1,11 @@
 import type { PantryItem, StockStatus } from '../../types/models'
+import { normalizePantryItem } from '../../lib/pantryItem'
 
 export function withStockStatus(
   item: PantryItem,
   status: StockStatus,
 ): PantryItem {
-  return {
+  return normalizePantryItem({
     ...item,
     status,
     needsToBuy:
@@ -13,6 +14,5 @@ export function withStockStatus(
         : status === 'in_stock'
           ? false
           : item.needsToBuy,
-    bought: status === 'in_stock' ? false : item.bought,
-  }
+  })
 }

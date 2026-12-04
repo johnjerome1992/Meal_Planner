@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useHousehold } from '../features/household/AuthGate'
 import type { Meal, PantryItem, PlanEntry, PlanType } from '../types/models'
-import { db } from './dexie/db'
 import { useRepositories } from './DataProvider'
 import { changeBus, type ChangeTable } from './supabase/changeBus'
+import {
+  fetchWithCache,
+  getCachedValue,
+  setCachedValue,
+  type CachedFetchResult,
+} from './supabase/cache'
 
 export interface RemoteQueryResult<T> {
   data: T | undefined
@@ -11,54 +16,6 @@ export interface RemoteQueryResult<T> {
   error: unknown
   stale: boolean
   refetch: () => Promise<void>
-}
-
-export interface CachedFetchResult<T> {
-  data: T | undefined
-  error: unknown
-  stale: boolean
-}
-
-export async function fetchWithCache<T>(
-  fetcher: () => Promise<T>,
-  readCache: () => Promise<T | undefined>,
-  writeCache: (data: T) => Promise<void>,
-  isOnline: () => boolean = () =>
-    typeof navigator === 'undefined' || navigator.onLine,
-): Promise<CachedFetchResult<T>> {
-  let data: T
-  try {
-    data = await fetcher()
-  } catch (fetchError) {
-    try {
-      const cachedData = await readCache()
-      if (cachedData !== undefined) {
-        return {
-          data: cachedData,
-          error: isOnline() ? fetchError : undefined,
-          stale: true,
-        }
-      }
-
-      return { data: undefined, error: fetchError, stale: false }
-    } catch (cacheError) {
-      return {
-        data: undefined,
-        error: new AggregateError(
-          [fetchError, cacheError],
-          'The online request and local cache both failed.',
-        ),
-        stale: false,
-      }
-    }
-  }
-
-  try {
-    await writeCache(data)
-    return { data, error: undefined, stale: false }
-  } catch (cacheError) {
-    return { data, error: cacheError, stale: false }
-  }
 }
 
 interface QueryState<T> extends CachedFetchResult<T> {
@@ -89,24 +46,15 @@ export function useRemoteQuery<T>(
     setState((current) => ({
       key,
       data: current.key === key ? current.data : undefined,
-      loading: current.key !== key || current.data === undefined,
+      loading: true,
       error: undefined,
       stale: current.key === key && current.data !== undefined,
     }))
 
     const result = await fetchWithCache(
       () => fetcherRef.current(),
-      async () => {
-        const record = await db.cache.get(key)
-        return record ? (record.value as T) : undefined
-      },
-      async (data) => {
-        await db.cache.put({
-          key,
-          value: data,
-          savedAt: new Date().toISOString(),
-        })
-      },
+      () => getCachedValue<T>(key),
+      (data) => setCachedValue(key, data),
     )
 
     if (isMounted.current && request === requestId.current) {
@@ -148,20 +96,19 @@ export function useRemoteQuery<T>(
 
     void refetch()
     const request = requestId.current
-    void db.cache
-      .get(key)
-      .then((record) => {
+    void getCachedValue<T>(key)
+      .then((cachedData) => {
         if (
           isMounted.current &&
           request === requestId.current &&
-          record
+          cachedData !== undefined
         ) {
           setState((current) =>
             current.key === key && current.data === undefined
               ? {
                   key,
-                  data: record.value as T,
-                  loading: false,
+                  data: cachedData,
+                  loading: true,
                   error: undefined,
                   stale: true,
                 }

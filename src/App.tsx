@@ -1,5 +1,6 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout'
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt'
 import { DataProvider } from './data/DataProvider'
 import { AuthProvider } from './features/household/AuthProvider'
 import { MealsPage } from './features/meals/MealsPage'
@@ -23,6 +24,7 @@ function App() {
   return (
     <AuthProvider>
       <HashRouter>
+        <PwaUpdatePrompt />
         <AuthGate>
           <Routes>
             <Route path="join/:code" element={<JoinRoute />} />

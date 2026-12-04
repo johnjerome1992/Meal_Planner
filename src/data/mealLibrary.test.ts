@@ -85,4 +85,34 @@ describe('findOrCreateMeal', () => {
     expect(result).toEqual({ meal, created: false })
     expect(await repository.list()).toHaveLength(1)
   })
+
+  it('reuses a same-name meal returned by a concurrent insert', async () => {
+    const repository = createMealRepository()
+    const concurrentlyCreatedMeal: Meal = {
+      id: 'concurrent-meal',
+      name: 'Pasta',
+      category: 'lunch',
+      suitableFor: ['adults'],
+      favorite: false,
+      ingredientIds: [],
+      useCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      deleted: false,
+    }
+    vi.spyOn(repository, 'findByName').mockResolvedValue(undefined)
+    vi.spyOn(repository, 'upsert').mockResolvedValue(concurrentlyCreatedMeal)
+
+    const result = await findOrCreateMeal(
+      repository,
+      'pasta',
+      'daughter',
+      'dinner',
+    )
+
+    expect(result).toEqual({
+      meal: concurrentlyCreatedMeal,
+      created: false,
+    })
+  })
 })
