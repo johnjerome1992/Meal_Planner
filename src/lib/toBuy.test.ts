@@ -8,6 +8,7 @@ function pantryItem(
   return {
     status: 'in_stock',
     needsToBuy: true,
+    bought: false,
     createdAt: '',
     updatedAt: '',
     deleted: false,

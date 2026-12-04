@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import type { Meal, MealSlot, PlanType } from '../../types/models'
@@ -23,8 +24,10 @@ export function MealPickerPanel({
   onToggle: (meal: Meal, created: boolean) => void
 }) {
   const { meals: mealRepository } = useRepositories()
-  const meals = useMeals()
-  const pantryItems = usePantryItems()
+  const mealsQuery = useMeals()
+  const pantryQuery = usePantryItems()
+  const meals = mealsQuery.data
+  const pantryItems = pantryQuery.data
   const [filter, setFilter] = useState<MealFilter>('all')
   const [search, setSearch] = useState('')
   const [quickAddOpen, setQuickAddOpen] = useState(false)
@@ -122,12 +125,13 @@ export function MealPickerPanel({
       deleted: false,
     }
     try {
-      await mealRepository.upsert(meal)
-      const savedMeal = await mealRepository.get(meal.id)
+      const upsertedMeal = await mealRepository.upsert(meal)
+      const savedMeal =
+        upsertedMeal ?? (await mealRepository.findByName(name))
       if (!savedMeal) {
         throw new Error('The new meal could not be loaded after saving.')
       }
-      onToggle(savedMeal, true)
+      onToggle(savedMeal, savedMeal.id === meal.id)
       setQuickAddOpen(false)
       setNewName('')
       setNewNotes('')
@@ -228,12 +232,23 @@ export function MealPickerPanel({
             {error}
           </p>
         )}
+        {meals !== undefined && (
+          <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+        )}
+        <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
           {meals === undefined ? (
-            <p role="status" className="py-6 text-center text-sm text-slate-500">
-              {en.meals.loading}
-            </p>
+            mealsQuery.error ? (
+              <QueryNotice
+                error={mealsQuery.error}
+                onRetry={mealsQuery.refetch}
+              />
+            ) : (
+              <p role="status" className="py-6 text-center text-sm text-slate-500">
+                {en.meals.loading}
+              </p>
+            )
           ) : visibleMeals.length === 0 ? (
             <p role="status" className="py-8 text-center text-sm text-slate-500">
               {en.meals.pickerEmpty}

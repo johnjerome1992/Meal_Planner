@@ -1,5 +1,6 @@
 import type { MealRepository } from './repositories'
 import type { Meal, MealSlot, PlanType } from '../types/models'
+import { assertOnline } from './supabase/offline'
 
 export async function findOrCreateMeal(
   meals: MealRepository,
@@ -12,6 +13,7 @@ export async function findOrCreateMeal(
     throw new Error('A meal name is required.')
   }
 
+  assertOnline()
   const existing = await meals.findByName(normalizedName)
   if (existing) {
     return { meal: existing, created: false }
@@ -32,8 +34,11 @@ export async function findOrCreateMeal(
   }
 
   try {
-    await meals.upsert(meal)
-    return { meal, created: true }
+    const savedMeal = await meals.upsert(meal)
+    return {
+      meal: savedMeal ?? meal,
+      created: !savedMeal || savedMeal.id === meal.id,
+    }
   } catch (error) {
     const concurrentlyCreated = await meals.findByName(normalizedName)
     if (concurrentlyCreated) {

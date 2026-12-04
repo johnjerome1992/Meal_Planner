@@ -74,7 +74,11 @@ export function PantryRow({
             type="checkbox"
             checked={item.needsToBuy}
             onChange={(event) =>
-              onUpdate({ ...item, needsToBuy: event.currentTarget.checked })
+              onUpdate({
+                ...item,
+                needsToBuy: event.currentTarget.checked,
+                bought: event.currentTarget.checked ? item.bought : false,
+              })
             }
             className="size-4 accent-[#426d4c]"
           />

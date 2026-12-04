@@ -1,5 +1,6 @@
 import type { CellDishDraft, MealSlot, PlanType } from '../types/models'
 import type { PlanRepository } from './repositories'
+import { assertOnline } from './supabase/offline'
 
 export async function copyCellToPlan(
   plans: PlanRepository,
@@ -13,6 +14,7 @@ export async function copyCellToPlan(
     return false
   }
 
+  assertOnline()
   const existingEntries = await plans.listCell(date, targetPlan, slot)
   if (existingEntries.length > 0 && !confirmReplace()) {
     return false
@@ -23,6 +25,7 @@ export async function copyCellToPlan(
     targetPlan,
     slot,
     drafts.map(({ title, details, mealId }) => ({ title, details, mealId })),
+    existingEntries.map((entry) => entry.id),
   )
   return true
 }

@@ -8,6 +8,7 @@ const item: PantryItem = {
   category: 'Dairy',
   status: 'in_stock',
   needsToBuy: false,
+  bought: false,
   createdAt: '',
   updatedAt: '',
   deleted: false,
@@ -23,8 +24,11 @@ describe('withStockStatus', () => {
 
   it('clears Buy when status changes to In stock', () => {
     expect(
-      withStockStatus({ ...item, status: 'out', needsToBuy: true }, 'in_stock'),
-    ).toMatchObject({ status: 'in_stock', needsToBuy: false })
+      withStockStatus(
+        { ...item, status: 'out', needsToBuy: true, bought: true },
+        'in_stock',
+      ),
+    ).toMatchObject({ status: 'in_stock', needsToBuy: false, bought: false })
   })
 
   it('preserves the manual Buy choice when status changes to Low', () => {

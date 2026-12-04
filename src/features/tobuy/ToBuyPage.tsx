@@ -1,18 +1,24 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
 import { PageTitle } from '../../components/PageTitle'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { usePantryItems } from '../../data/hooks'
 import { en } from '../../i18n/en'
 import type { PantryItem } from '../../types/models'
 import { buildToBuyList, formatToBuyText } from '../../lib/toBuy'
+import {
+  markPantryItemRestocked,
+  withBought,
+  withNeedsToBuy,
+} from '../../lib/pantryItem'
 
 export function ToBuyPage() {
   const { pantry } = useRepositories()
-  const items = usePantryItems()
+  const itemsQuery = usePantryItems()
+  const items = itemsQuery.data
   const [name, setName] = useState('')
   const [category, setCategory] = useState<string>(en.pantry.otherCategory)
-  const [tickedIds, setTickedIds] = useState<Set<string>>(() => new Set())
   const [error, setError] = useState<string>()
   const [status, setStatus] = useState<string>()
   const [adding, setAdding] = useState(false)
@@ -36,7 +42,7 @@ export function ToBuyPage() {
   const duplicate = (items ?? []).find(
     (item) => item.name.toLowerCase() === name.trim().toLowerCase(),
   )
-  const tickedItems = listedItems.filter((item) => tickedIds.has(item.id))
+  const tickedItems = listedItems.filter((item) => item.bought)
   const canShare = typeof navigator.share === 'function'
 
   async function addCustomItem(event: FormEvent<HTMLFormElement>) {
@@ -63,6 +69,7 @@ export function ToBuyPage() {
       category: itemCategory,
       status: 'in_stock',
       needsToBuy: true,
+      bought: false,
       createdAt: timestamp,
       updatedAt: timestamp,
       deleted: false,
@@ -133,14 +140,9 @@ export function ToBuyPage() {
     let restocked = 0
     try {
       for (const item of tickedItems) {
-        await pantry.upsert({
-          ...item,
-          status: 'in_stock',
-          needsToBuy: false,
-        })
+        await pantry.upsert(markPantryItemRestocked(item))
         restocked += 1
       }
-      setTickedIds(new Set())
       setStatus(en.toBuy.restockSuccess(restocked))
     } catch {
       setError(en.toBuy.restockError)
@@ -156,25 +158,21 @@ export function ToBuyPage() {
     setStatus(undefined)
     try {
       for (const item of listedItems) {
-        await pantry.upsert({ ...item, needsToBuy: false })
+        await pantry.upsert(withNeedsToBuy(item, false))
       }
-      setTickedIds(new Set())
       setStatus(en.toBuy.clearSuccess)
     } catch {
       setError(en.toBuy.clearError)
     }
   }
 
-  function toggleTicked(item: PantryItem, checked: boolean) {
-    setTickedIds((current) => {
-      const updated = new Set(current)
-      if (checked) {
-        updated.add(item.id)
-      } else {
-        updated.delete(item.id)
-      }
-      return updated
-    })
+  async function toggleBought(item: PantryItem, checked: boolean) {
+    setError(undefined)
+    try {
+      await pantry.upsert(withBought(item, checked))
+    } catch {
+      setError(en.toBuy.saveError)
+    }
   }
 
   return (
@@ -298,11 +296,14 @@ export function ToBuyPage() {
           {status}
         </p>
       )}
+      <QueryNotice error={itemsQuery.error} onRetry={itemsQuery.refetch} />
 
       {items === undefined ? (
-        <p role="status" className="mt-6 text-sm text-slate-500">
-          {en.toBuy.loading}
-        </p>
+        itemsQuery.error ? null : (
+          <p role="status" className="mt-6 text-sm text-slate-500">
+            {en.toBuy.loading}
+          </p>
+        )
       ) : listedItems.length === 0 ? (
         <p className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-600">
           <span className="block font-medium text-slate-800">
@@ -338,17 +339,17 @@ export function ToBuyPage() {
                     >
                       <input
                         type="checkbox"
-                        checked={tickedIds.has(item.id)}
+                        checked={item.bought}
                         aria-label={en.toBuy.markBought(item.name)}
                         onChange={(event) =>
-                          toggleTicked(item, event.currentTarget.checked)
+                          void toggleBought(item, event.currentTarget.checked)
                         }
                         className="size-5 shrink-0 accent-[#426d4c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
                       />
                       <span
                         className={[
                           'min-w-0 flex-1 text-sm text-slate-800',
-                          tickedIds.has(item.id)
+                          item.bought
                             ? 'line-through text-slate-500'
                             : '',
                         ].join(' ')}

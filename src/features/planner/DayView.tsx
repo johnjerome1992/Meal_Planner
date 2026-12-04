@@ -12,6 +12,7 @@ import { useMeals, usePantryItems } from '../../data/hooks'
 import { getCellAvailability } from '../../lib/availability'
 import { getWeekDays } from '../../lib/dates'
 import { Toast } from '../../components/Toast'
+import { QueryNotice } from '../../components/QueryNotice'
 import { CellEditor } from './CellEditor'
 import { mealSlots } from './mealSlots'
 import { PlanEntryUndoToast } from './PlanEntryUndoToast'
@@ -37,8 +38,10 @@ export function DayView({
   const [editingSlot, setEditingSlot] = useState<MealSlot | null>(null)
   const [undoEntryIds, setUndoEntryIds] = useState<string[] | null>(null)
   const [addedMealToast, setAddedMealToast] = useState<string>()
-  const meals = useMeals() ?? []
-  const pantryItems = usePantryItems() ?? []
+  const mealsQuery = useMeals()
+  const pantryQuery = usePantryItems()
+  const meals = mealsQuery.data ?? []
+  const pantryItems = pantryQuery.data ?? []
   const touchStartX = useRef<number | null>(null)
   const cardTriggerRef = useRef<HTMLButtonElement | null>(null)
   const cardButtonsRef = useRef(new Map<MealSlot, HTMLButtonElement>())
@@ -128,6 +131,8 @@ export function DayView({
 
   return (
     <div className="min-[900px]:hidden">
+      <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+      <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
       <div
         role="group"
         aria-label={en.planner.daySelectorLabel}

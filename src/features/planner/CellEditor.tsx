@@ -7,10 +7,12 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import { findOrCreateMeal } from '../../data/mealLibrary'
 import { copyCellToPlan } from '../../data/copyCell'
+import { changeBus } from '../../data/supabase/changeBus'
 import { parseDishInput } from '../../lib/parseDishInput'
 import type {
   CellDishDraft,
@@ -21,6 +23,7 @@ import type {
 } from '../../types/models'
 import { getMealAvailability } from '../../lib/availability'
 import { en } from '../../i18n/en'
+import { isLocalWriteEcho, isRemoteCellChange } from '../../lib/cellChanges'
 import { MealPickerPanel } from './MealPickerPanel'
 
 type PopoverAnchor = {
@@ -85,8 +88,10 @@ export function CellEditor({
   onMealAdded: (name: string) => void
 }) {
   const { meals, plans, pantry } = useRepositories()
-  const mealLibrary = useMeals() ?? []
-  const pantryItems = usePantryItems()
+  const mealsQuery = useMeals()
+  const pantryQuery = usePantryItems()
+  const mealLibrary = mealsQuery.data ?? []
+  const pantryItems = pantryQuery.data
   const [drafts, setDrafts] = useState<EditableDishDraft[]>(() =>
     entries.length > 0
       ? entries.map((entry) => createDraft(entry))
@@ -102,6 +107,9 @@ export function CellEditor({
   const [availabilityError, setAvailabilityError] = useState<string>()
   const [availabilityMessage, setAvailabilityMessage] = useState<string>()
   const [focusDraftKey, setFocusDraftKey] = useState<string>()
+  const [remoteCellChanged, setRemoteCellChanged] = useState(false)
+  const knownIds = useRef(entries.map((entry) => entry.id))
+  const localWriteIds = useRef(new Set<string>())
   const nameInputRefs = useRef(new Map<string, HTMLInputElement>())
   const browseButtonRef = useRef<HTMLButtonElement | null>(null)
 
@@ -151,6 +159,19 @@ export function CellEditor({
     nameInputRefs.current.get(focusDraftKey)?.focus()
     setFocusDraftKey(undefined)
   }, [drafts, focusDraftKey])
+
+  useEffect(
+    () =>
+      changeBus.on('plan_entries', (event) => {
+        if (
+          isRemoteCellChange(event, { date, plan, slot }) &&
+          !isLocalWriteEcho(event, localWriteIds.current)
+        ) {
+          setRemoteCellChanged(true)
+        }
+      }),
+    [date, plan, slot],
+  )
 
   function updateDraft(key: string, patch: Partial<EditableDishDraft>) {
     setDrafts((current) =>
@@ -400,13 +421,16 @@ export function CellEditor({
           createdNames.push(meal.name)
         }
         cellDrafts.push({
-          id: draft.id,
+          id: draft.id ?? draft.key,
           title: meal.name,
           details: draft.details?.trim() || undefined,
           mealId: meal.id,
         })
       }
-      await plans.saveCell(date, plan, slot, cellDrafts)
+      localWriteIds.current = new Set(
+        cellDrafts.flatMap((draft) => (draft.id ? [draft.id] : [])),
+      )
+      await plans.saveCell(date, plan, slot, cellDrafts, knownIds.current)
       const toastMessage =
         createdNames.length === 1
           ? en.meals.addedToLibrary(createdNames[0] ?? '')
@@ -417,6 +441,8 @@ export function CellEditor({
     } catch {
       setError(en.editor.saveError)
       setSaving(false)
+    } finally {
+      localWriteIds.current.clear()
     }
   }
 
@@ -427,12 +453,21 @@ export function CellEditor({
 
     setSaving(true)
     setError(undefined)
+    localWriteIds.current = new Set(knownIds.current)
     try {
-      const { deletedIds } = await plans.saveCell(date, plan, slot, [])
+      const { deletedIds } = await plans.saveCell(
+        date,
+        plan,
+        slot,
+        [],
+        knownIds.current,
+      )
       onCleared(deletedIds)
     } catch {
       setError(en.editor.clearError)
       setSaving(false)
+    } finally {
+      localWriteIds.current.clear()
     }
   }
 
@@ -490,6 +525,21 @@ export function CellEditor({
       <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
         {entries.length > 0 ? en.editor.editTitle : en.editor.addTitle}
       </h2>
+      {remoteCellChanged && (
+        <p
+          role="status"
+          className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          {en.editor.remoteCellChange}
+        </p>
+      )}
+      <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+      <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
+      {mealsQuery.loading && !mealsQuery.data && (
+        <p role="status" className="mt-3 text-sm text-slate-500">
+          {en.meals.loading}
+        </p>
+      )}
       <form
         className="mt-4 space-y-4"
         onSubmit={handleSubmit}

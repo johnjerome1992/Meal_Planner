@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageTitle } from '../../components/PageTitle'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
-import { useWeekEntries } from '../../data/hooks'
+import { useSettings, useWeekEntries } from '../../data/hooks'
 import type { PlanEntry, PlanType } from '../../types/models'
 import {
   addWeeks,
@@ -10,6 +11,7 @@ import {
   subtractWeeks,
 } from '../../lib/dates'
 import { en } from '../../i18n/en'
+import { assertOnline } from '../../data/supabase/offline'
 import { DayView } from './DayView'
 import { PrintView, type PrintablePlan } from './PrintView'
 import { WeekGrid } from './WeekGrid'
@@ -45,37 +47,30 @@ export function PlannerPage() {
     weekLabel: string
   } | null>(null)
   const actionsMenuRef = useRef<HTMLDetailsElement | null>(null)
-  const entries = useWeekEntries(weekStart, selectedPlan)
+  const settingsInitialized = useRef(false)
+  const settingsQuery = useSettings()
+  const entriesQuery = useWeekEntries(weekStart, selectedPlan)
+  const entries = entriesQuery.data
   const dismissClearedEntries = useCallback(() => {
     setClearedEntries(null)
   }, [])
 
   useEffect(() => {
-    let active = true
-
-    void settings
-      .get()
-      .then((appSettings) => {
-        if (!active) {
-          return
-        }
-        setSelectedPlan(appSettings.lastActivePlan)
-        setWeekStartsOn(appSettings.weekStartsOn)
-        setLocale(appSettings.locale)
-        setWeekStart(getWeekStart(new Date(), appSettings.weekStartsOn))
-        setSettingsReady(true)
-      })
-      .catch(() => {
-        if (active) {
-          setSettingsError(en.planner.settingsLoadError)
-          setSettingsReady(true)
-        }
-      })
-
-    return () => {
-      active = false
+    const appSettings = settingsQuery.data
+    if (!appSettings) {
+      return
     }
-  }, [settings])
+
+    setSettingsError(undefined)
+    setSelectedPlan(appSettings.lastActivePlan)
+    setWeekStartsOn(appSettings.weekStartsOn)
+    setLocale(appSettings.locale)
+    if (!settingsInitialized.current) {
+      setWeekStart(getWeekStart(new Date(), appSettings.weekStartsOn))
+      settingsInitialized.current = true
+    }
+    setSettingsReady(true)
+  }, [settingsQuery.data, settingsQuery.error])
 
   const weekLabel = formatWeekRange(weekStart, locale)
   const planLabel = getPlanLabel(selectedPlan)
@@ -153,6 +148,7 @@ export function PlannerPage() {
     setActionBusy(true)
     const previousWeekStart = subtractWeeks(weekStart)
     try {
+      assertOnline()
       const previousEntries = await plans.getWeek(
         previousWeekStart,
         selectedPlan,
@@ -500,6 +496,18 @@ export function PlannerPage() {
           {settingsError}
         </p>
       )}
+      {!settingsQuery.data && settingsQuery.loading && (
+        <p role="status" className="mt-4 text-sm text-slate-500">
+          {en.settings.loading}
+        </p>
+      )}
+      <QueryNotice
+        error={settingsQuery.error}
+        onRetry={settingsQuery.refetch}
+      />
+      {entries !== undefined && (
+        <QueryNotice error={entriesQuery.error} onRetry={entriesQuery.refetch} />
+      )}
 
       {showSundayHint && (
         <aside
@@ -528,20 +536,35 @@ export function PlannerPage() {
         {weekLabel}
       </p>
 
-      <DayView
-        weekStart={weekStart}
-        plan={selectedPlan}
-        locale={locale}
-        entries={entries ?? []}
-        isEmptyWeek={entries !== undefined && entries.length === 0}
-      />
-      <WeekGrid
-        weekStart={weekStart}
-        plan={selectedPlan}
-        locale={locale}
-        entries={entries ?? []}
-        isEmptyWeek={entries !== undefined && entries.length === 0}
-      />
+      {entries === undefined ? (
+        entriesQuery.error ? (
+          <QueryNotice
+            error={entriesQuery.error}
+            onRetry={entriesQuery.refetch}
+          />
+        ) : (
+          <p role="status" className="mt-6 text-sm text-slate-500">
+            Loading this week&apos;s plan…
+          </p>
+        )
+      ) : (
+        <>
+          <DayView
+            weekStart={weekStart}
+            plan={selectedPlan}
+            locale={locale}
+            entries={entries}
+            isEmptyWeek={entries.length === 0}
+          />
+          <WeekGrid
+            weekStart={weekStart}
+            plan={selectedPlan}
+            locale={locale}
+            entries={entries}
+            isEmptyWeek={entries.length === 0}
+          />
+        </>
+      )}
 
       {copyChoiceOpen && (
         <div

@@ -1,4 +1,12 @@
+import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Toast } from './Toast'
+import {
+  isNetworkUnavailable,
+  onNetworkStatusChange,
+  onOfflineError,
+} from '../data/supabase/offline'
+import { useConnectionStatus } from '../data/supabase/RealtimeProvider'
 import { usePantryItems } from '../data/hooks'
 import { en } from '../i18n/en'
 
@@ -92,8 +100,39 @@ function SettingsLink() {
 
 export function AppLayout() {
   const pantryItems = usePantryItems()
+  const connectionStatus = useConnectionStatus()
+  const [networkUnavailable, setNetworkUnavailable] =
+    useState(isNetworkUnavailable)
+  const [offlineErrorVisible, setOfflineErrorVisible] = useState(false)
+  const dismissOfflineError = useCallback(
+    () => setOfflineErrorVisible(false),
+    [],
+  )
   const toBuyCount =
-    pantryItems?.filter((item) => item.needsToBuy).length ?? 0
+    pantryItems.data?.filter((item) => item.needsToBuy).length ?? 0
+  const showOfflineBanner =
+    connectionStatus === 'offline' ||
+    networkUnavailable ||
+    (!pantryItems.loading && pantryItems.stale && !pantryItems.error)
+  const connectionLabel =
+    connectionStatus === 'live'
+      ? en.connection.live
+      : connectionStatus === 'reconnecting'
+        ? en.connection.reconnecting
+        : en.connection.offline
+
+  useEffect(() => {
+    const unsubscribeOfflineErrors = onOfflineError(() =>
+      setOfflineErrorVisible(true),
+    )
+    const unsubscribeNetworkStatus = onNetworkStatusChange(
+      setNetworkUnavailable,
+    )
+    return () => {
+      unsubscribeOfflineErrors()
+      unsubscribeNetworkStatus()
+    }
+  }, [])
 
   return (
     <div className="app-shell flex min-h-screen flex-col">
@@ -108,6 +147,7 @@ export function AppLayout() {
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link
             to="/"
+            aria-label={en.appName}
             className="inline-flex min-h-11 items-center gap-3 rounded-lg text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
           >
             <span
@@ -118,7 +158,7 @@ export function AppLayout() {
                 <path d="M19.6 4.4c-6.1.1-10.1 1.8-12.2 5.1-1.4 2.2-1.3 4.5-.7 6.1l-2.1 2.1a1 1 0 0 0 1.4 1.4l2.1-2.1c1.7.6 4 .7 6.1-.7 3.3-2.1 5-6.1 5.1-12.2a.7.7 0 0 0-.7-.7Zm-5.8 8.9a7.1 7.1 0 0 1-3.8 1.4l6.1-6.1a7.1 7.1 0 0 1-2.3 4.7Z" />
               </svg>
             </span>
-            <span className="text-base font-semibold tracking-tight sm:text-lg">
+            <span className="hidden text-base font-semibold tracking-tight sm:inline sm:text-lg">
               {en.appName}
             </span>
           </Link>
@@ -140,9 +180,39 @@ export function AppLayout() {
             ))}
           </nav>
 
-          <SettingsLink />
+          <div className="flex items-center gap-2">
+            <span
+              role="status"
+              className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-2 text-xs font-medium text-slate-600 sm:px-3 sm:text-sm"
+              aria-label={connectionLabel}
+              title={connectionLabel}
+            >
+              <span
+                aria-hidden="true"
+                className={[
+                  'size-2.5 rounded-full',
+                  connectionStatus === 'live'
+                    ? 'bg-green-600'
+                    : connectionStatus === 'reconnecting'
+                      ? 'bg-amber-500'
+                      : 'bg-slate-400',
+                ].join(' ')}
+              />
+              {connectionLabel}
+            </span>
+            <SettingsLink />
+          </div>
         </div>
       </header>
+
+      {showOfflineBanner && (
+        <p
+          role="status"
+          className="border-b border-slate-200 bg-slate-100 px-4 py-2 text-center text-sm text-slate-700"
+        >
+          {en.connection.offlineBanner}
+        </p>
+      )}
 
       <main
         id="main-content"
@@ -170,6 +240,13 @@ export function AppLayout() {
           ))}
         </div>
       </nav>
+      {offlineErrorVisible && (
+        <Toast
+          message={en.connection.offlineWriteError}
+          onDismiss={dismissOfflineError}
+          role="alert"
+        />
+      )}
     </div>
   )
 }
