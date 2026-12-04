@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { PageTitle } from '../../components/PageTitle'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import type { Meal, MealSlot, PlanType } from '../../types/models'
@@ -33,8 +34,10 @@ function getCategoryLabel(category: Meal['category']): string {
 
 export function MealsPage() {
   const repositories = useRepositories()
-  const meals = useMeals()
-  const pantryItems = usePantryItems()
+  const mealsQuery = useMeals()
+  const pantryQuery = usePantryItems()
+  const meals = mealsQuery.data
+  const pantryItems = pantryQuery.data
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<MealSort>('alphabetical')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
@@ -151,6 +154,10 @@ export function MealsPage() {
           {error}
         </p>
       )}
+      {meals !== undefined && (
+        <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+      )}
+      <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
 
       <div className="mt-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="sm:col-span-2 lg:col-span-1">
@@ -246,9 +253,13 @@ export function MealsPage() {
       </div>
 
       {meals === undefined ? (
-        <p role="status" className="mt-6 text-sm text-slate-500">
-          {en.meals.loading}
-        </p>
+        mealsQuery.error ? (
+          <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+        ) : (
+          <p role="status" className="mt-6 text-sm text-slate-500">
+            {en.meals.loading}
+          </p>
+        )
       ) : meals.length === 0 ? (
         <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center">
           <p className="text-slate-700">{en.meals.emptyTitle}</p>

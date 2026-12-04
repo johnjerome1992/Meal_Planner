@@ -2,13 +2,15 @@ import { useEffect, useState, type ChangeEvent } from 'react'
 import packageInfo from '../../../package.json'
 import { PageTitle } from '../../components/PageTitle'
 import { useRepositories } from '../../data/DataProvider'
-import { useAuthSession } from '../household/AuthProvider'
+import { useSettings } from '../../data/hooks'
+import { HouseholdSettings } from '../household/HouseholdSettings'
 import { exportBackup, importBackup, type ImportMode } from '../../data/backup'
 import { en } from '../../i18n/en'
 
 export function SettingsPage() {
-  const { settings } = useRepositories()
-  const session = useAuthSession()
+  const repositories = useRepositories()
+  const { settings } = repositories
+  const settingsQuery = useSettings()
   const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>()
   const [settingsReady, setSettingsReady] = useState(false)
   const [savingWeekStart, setSavingWeekStart] = useState(false)
@@ -21,27 +23,12 @@ export function SettingsPage() {
   const busy = savingWeekStart || exporting || importing
 
   useEffect(() => {
-    let active = true
-
-    void settings
-      .get()
-      .then((appSettings) => {
-        if (active) {
-          setWeekStartsOn(appSettings.weekStartsOn)
-          setSettingsReady(true)
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setError(en.settings.loadError)
-          setSettingsReady(true)
-        }
-      })
-
-    return () => {
-      active = false
+    if (settingsQuery.data) {
+      setError(undefined)
+      setWeekStartsOn(settingsQuery.data.weekStartsOn)
+      setSettingsReady(true)
     }
-  }, [settings])
+  }, [settingsQuery.data, settingsQuery.error])
 
   async function saveWeekStart(value: 0 | 1) {
     if (weekStartsOn === undefined || value === weekStartsOn || busy) {
@@ -73,7 +60,7 @@ export function SettingsPage() {
     setError(undefined)
     setMessage(undefined)
     try {
-      const backup = await exportBackup()
+      const backup = await exportBackup(repositories)
       const blob = new Blob([JSON.stringify(backup, null, 2)], {
         type: 'application/json',
       })
@@ -110,8 +97,9 @@ export function SettingsPage() {
     setMessage(undefined)
     try {
       const contents = await selectedFile.text()
-      const importedSettings = await importBackup(contents, mode)
+      const importedSettings = await importBackup(contents, mode, repositories)
       setWeekStartsOn(importedSettings.weekStartsOn)
+      await settingsQuery.refetch()
       setSelectedFile(null)
       setImportConfirmOpen(false)
       setMessage(
@@ -137,9 +125,27 @@ export function SettingsPage() {
       <PageTitle id="settings-title" title={en.navigation.settings} />
 
       <div className="mt-6 max-w-3xl space-y-5">
-        <p className="text-xs text-slate-500">
-          Signed in anonymously: {session.user.id.slice(0, 8)}
-        </p>
+        {!settingsQuery.data && settingsQuery.loading && (
+          <p role="status" className="text-sm text-slate-500">
+            {en.settings.loading}
+          </p>
+        )}
+        {settingsQuery.error !== undefined && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          >
+            <span>{en.settings.loadError}</span>
+            <button
+              type="button"
+              onClick={() => void settingsQuery.refetch()}
+              className="min-h-11 rounded-lg px-3 font-semibold hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+            >
+              {en.data.retry}
+            </button>
+          </div>
+        )}
+        <HouseholdSettings />
 
         <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
           <h2 className="text-lg font-semibold text-slate-900">

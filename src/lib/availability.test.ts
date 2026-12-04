@@ -25,6 +25,7 @@ function item(
     category: 'Pantry',
     status,
     needsToBuy: false,
+    bought: false,
     createdAt: '',
     updatedAt: '',
     deleted,

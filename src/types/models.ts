@@ -26,6 +26,7 @@ export interface PantryItem extends BaseRecord {
   category: string
   status: StockStatus
   needsToBuy: boolean
+  bought: boolean
   quantityNote?: string
 }
 

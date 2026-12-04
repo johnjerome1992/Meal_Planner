@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react'
 import { PageTitle } from '../../components/PageTitle'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { usePantryItems } from '../../data/hooks'
 import type { PantryItem } from '../../types/models'
@@ -18,7 +19,8 @@ const pantryFilters: Array<{ value: PantryFilter; label: string }> = [
 
 export function PantryPage() {
   const { pantry } = useRepositories()
-  const items = usePantryItems()
+  const itemsQuery = usePantryItems()
+  const items = itemsQuery.data
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<PantryFilter>('all')
   const [name, setName] = useState('')
@@ -93,6 +95,7 @@ export function PantryPage() {
       category: itemCategory,
       status: 'in_stock',
       needsToBuy: false,
+      bought: false,
       createdAt: timestamp,
       updatedAt: timestamp,
       deleted: false,
@@ -200,6 +203,9 @@ export function PantryPage() {
           {error}
         </p>
       )}
+      {items !== undefined && (
+        <QueryNotice error={itemsQuery.error} onRetry={itemsQuery.refetch} />
+      )}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label>
@@ -239,9 +245,13 @@ export function PantryPage() {
       </div>
 
       {items === undefined ? (
-        <p role="status" className="mt-6 text-sm text-slate-500">
-          {en.pantry.loading}
-        </p>
+        itemsQuery.error ? (
+          <QueryNotice error={itemsQuery.error} onRetry={itemsQuery.refetch} />
+        ) : (
+          <p role="status" className="mt-6 text-sm text-slate-500">
+            {en.pantry.loading}
+          </p>
+        )
       ) : items.length === 0 ? (
         <p className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-600">
           <span className="block font-medium text-slate-800">

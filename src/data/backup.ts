@@ -7,16 +7,11 @@ import type {
   PlanType,
   StockStatus,
 } from '../types/models'
-import { db, type MealPlannerDatabase } from './dexie/db'
+import type { Repositories } from './repositories'
+import { assertOnline } from './supabase/offline'
 
 const backupFormat = 'family-meal-planner'
 const schemaVersion = 1
-const defaultSettings: AppSettings = {
-  id: 'settings',
-  weekStartsOn: 1,
-  locale: 'en',
-  lastActivePlan: 'adults',
-}
 export type ImportMode = 'replace' | 'merge'
 
 export interface MealPlannerBackup {
@@ -106,6 +101,7 @@ function isPantryItem(value: unknown): value is PantryItem {
     isString(value.category) &&
     isStockStatus(value.status) &&
     typeof value.needsToBuy === 'boolean' &&
+    (value.bought === undefined || typeof value.bought === 'boolean') &&
     isOptionalString(value.quantityNote)
   )
 }
@@ -169,74 +165,92 @@ function parseBackup(contents: string): MealPlannerBackup {
     throw new Error('The selected file is not a valid Family Meal Planner backup.')
   }
 
-  return value
+  return {
+    ...value,
+    data: {
+      ...value.data,
+      pantry: value.data.pantry.map((item) => ({
+        ...item,
+        bought: item.bought ?? false,
+      })),
+    },
+  }
 }
 
 export async function exportBackup(
-  database: MealPlannerDatabase = db,
+  repositories: Repositories,
 ): Promise<MealPlannerBackup> {
-  return database.transaction(
-    'r',
-    database.meals,
-    database.pantry,
-    database.planEntries,
-    database.settings,
-    async () => {
-      const [meals, pantry, planEntries, settings] = await Promise.all([
-        database.meals.toArray(),
-        database.pantry.toArray(),
-        database.planEntries.toArray(),
-        database.settings.get('settings'),
-      ])
+  const [meals, pantry, planEntries, settings] = await Promise.all([
+    repositories.meals.list(),
+    repositories.pantry.list(),
+    repositories.plans.listAll(),
+    repositories.settings.get(),
+  ])
 
-      return {
-        format: backupFormat,
-        schemaVersion,
-        exportedAt: new Date().toISOString(),
-        data: {
-          meals,
-          pantry,
-          planEntries,
-          settings: settings ?? { ...defaultSettings },
-        },
-      }
-    },
-  )
+  return {
+    format: backupFormat,
+    schemaVersion,
+    exportedAt: new Date().toISOString(),
+    data: { meals, pantry, planEntries, settings },
+  }
 }
 
 export async function importBackup(
   contents: string,
   mode: ImportMode,
-  database: MealPlannerDatabase = db,
+  repositories: Repositories,
 ): Promise<AppSettings> {
   const backup = parseBackup(contents)
+  assertOnline()
 
-  await database.transaction(
-    'rw',
-    database.meals,
-    database.pantry,
-    database.planEntries,
-    database.settings,
-    async () => {
-      if (mode === 'replace') {
-        await database.meals.clear()
-        await database.pantry.clear()
-        await database.planEntries.clear()
-        await database.settings.clear()
-      }
+  if (mode === 'replace') {
+    const [currentMeals, currentPantry, currentEntries] = await Promise.all([
+      repositories.meals.list(),
+      repositories.pantry.list(),
+      repositories.plans.listAll(),
+    ])
+    for (const entry of currentEntries) {
+      await repositories.plans.removeEntry(entry.id)
+    }
+    for (const meal of currentMeals) {
+      await repositories.meals.remove(meal.id)
+    }
+    for (const item of currentPantry) {
+      await repositories.pantry.remove(item.id)
+    }
+  }
 
-      if (backup.data.meals.length > 0) {
-        await database.meals.bulkPut(backup.data.meals)
-      }
-      if (backup.data.pantry.length > 0) {
-        await database.pantry.bulkPut(backup.data.pantry)
-      }
-      if (backup.data.planEntries.length > 0) {
-        await database.planEntries.bulkPut(backup.data.planEntries)
-      }
-      await database.settings.put(backup.data.settings)
-    },
-  )
+  const pantryIds = new Map<string, string>()
+  for (const item of backup.data.pantry) {
+    const savedItem = await repositories.pantry.upsert(item)
+    pantryIds.set(item.id, savedItem?.id ?? item.id)
+  }
+
+  const mealIds = new Map<string, string>()
+  for (const meal of backup.data.meals) {
+    const savedMeal = await repositories.meals.upsert({
+      ...meal,
+      ingredientIds: meal.ingredientIds.map(
+        (id) => pantryIds.get(id) ?? id,
+      ),
+    })
+    mealIds.set(meal.id, savedMeal?.id ?? meal.id)
+  }
+
+  for (const entry of backup.data.planEntries) {
+    await repositories.plans.upsertEntry({
+      ...entry,
+      mealId: entry.mealId
+        ? mealIds.get(entry.mealId) ?? entry.mealId
+        : undefined,
+    })
+  }
+
+  await repositories.settings.update({
+    weekStartsOn: backup.data.settings.weekStartsOn,
+    locale: backup.data.settings.locale,
+    lastActivePlan: backup.data.settings.lastActivePlan,
+  })
 
   return backup.data.settings
 }

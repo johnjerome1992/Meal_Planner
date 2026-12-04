@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { usePantryItems } from '../../data/hooks'
 import type { Meal, MealSlot, PantryItem, PlanType } from '../../types/models'
@@ -22,7 +23,8 @@ export function MealForm({
   onSave: (meal: Meal) => Promise<void>
 }) {
   const { pantry } = useRepositories()
-  const pantryItems = usePantryItems()
+  const pantryQuery = usePantryItems()
+  const pantryItems = pantryQuery.data
   const [name, setName] = useState(meal?.name ?? '')
   const [notes, setNotes] = useState(meal?.notes ?? '')
   const [category, setCategory] = useState<MealSlot | 'any'>(
@@ -104,14 +106,15 @@ export function MealForm({
       category: en.pantry.otherCategory,
       status: 'in_stock',
       needsToBuy: false,
+      bought: false,
       createdAt: timestamp,
       updatedAt: timestamp,
       deleted: false,
     }
 
     try {
-      await pantry.upsert(item)
-      setIngredientIds((current) => [...current, item.id])
+      const savedItem = await pantry.upsert(item)
+      setIngredientIds((current) => [...current, savedItem?.id ?? item.id])
       setIngredientSearch('')
     } catch {
       setIngredientError(en.meals.addIngredientError)
@@ -201,6 +204,10 @@ export function MealForm({
               htmlFor="meal-name"
               className="mb-1.5 block text-sm font-medium text-slate-700"
             >
+              <QueryNotice
+                error={pantryQuery.error}
+                onRetry={pantryQuery.refetch}
+              />
               {en.meals.name}
             </label>
             <input

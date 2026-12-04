@@ -11,18 +11,19 @@ import type {
 export interface MealRepository {
   list(): Promise<Meal[]>
   get(id: string): Promise<Meal | undefined>
-  upsert(meal: Meal): Promise<void>
+  upsert(meal: Meal): Promise<Meal | void>
   remove(id: string): Promise<void>
   findByName(name: string): Promise<Meal | undefined>
 }
 
 export interface PantryRepository {
   list(): Promise<PantryItem[]>
-  upsert(item: PantryItem): Promise<void>
+  upsert(item: PantryItem): Promise<PantryItem | void>
   remove(id: string): Promise<void>
 }
 
 export interface PlanRepository {
+  listAll(): Promise<PlanEntry[]>
   getWeek(weekStart: string, plan: PlanType): Promise<PlanEntry[]>
   listCell(date: string, plan: PlanType, slot: MealSlot): Promise<PlanEntry[]>
   upsertEntry(entry: PlanEntry): Promise<void>
@@ -31,6 +32,7 @@ export interface PlanRepository {
     plan: PlanType,
     slot: MealSlot,
     drafts: CellDishDraft[],
+    knownIds: string[],
   ): Promise<{ created: PlanEntry[]; deletedIds: string[] }>
   restoreEntries(ids: string[]): Promise<void>
   removeEntry(id: string): Promise<void>

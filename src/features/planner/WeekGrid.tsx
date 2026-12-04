@@ -2,6 +2,7 @@ import { format, parseISO } from 'date-fns'
 import { useCallback, useRef, useState } from 'react'
 import type { MealSlot, PlanEntry, PlanType } from '../../types/models'
 import { Toast } from '../../components/Toast'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import { getCellAvailability } from '../../lib/availability'
 import { getWeekDays } from '../../lib/dates'
@@ -36,8 +37,10 @@ export function WeekGrid({
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null)
   const [undoEntryIds, setUndoEntryIds] = useState<string[] | null>(null)
   const [addedMealToast, setAddedMealToast] = useState<string>()
-  const meals = useMeals() ?? []
-  const pantryItems = usePantryItems() ?? []
+  const mealsQuery = useMeals()
+  const pantryQuery = usePantryItems()
+  const meals = mealsQuery.data ?? []
+  const pantryItems = pantryQuery.data ?? []
   const [activeCellKey, setActiveCellKey] = useState(() =>
     getCellKey(weekStart, mealSlots[0]?.slot ?? 'breakfast'),
   )
@@ -166,6 +169,10 @@ export function WeekGrid({
 
   return (
     <>
+      <div className="hidden min-[900px]:block">
+        <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+        <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
+      </div>
       <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white min-[900px]:block">
         {isEmptyWeek && (
           <div

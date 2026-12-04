@@ -13,5 +13,6 @@ export function withStockStatus(
         : status === 'in_stock'
           ? false
           : item.needsToBuy,
+    bought: status === 'in_stock' ? false : item.bought,
   }
 }

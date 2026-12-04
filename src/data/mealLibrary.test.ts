@@ -1,27 +1,47 @@
-import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MealPlannerDatabase } from './dexie/db'
-import { DexieMealRepository } from './dexie/mealRepo'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MealRepository } from './repositories'
 import { findOrCreateMeal } from './mealLibrary'
+import type { Meal } from '../types/models'
 
-let database: MealPlannerDatabase
-
-beforeEach(async () => {
-  database = new MealPlannerDatabase(
-    `family-meal-library-test-${globalThis.crypto.randomUUID()}`,
-  )
-  await database.open()
-})
-
-afterEach(async () => {
-  await database.delete()
-})
+function createMealRepository(): MealRepository {
+  const records = new Map<string, Meal>()
+  return {
+    list: async () => [...records.values()].filter((meal) => !meal.deleted),
+    get: async (id) => records.get(id),
+    upsert: async (meal) => {
+      records.set(meal.id, meal)
+      return meal
+    },
+    remove: async (id) => {
+      const meal = records.get(id)
+      if (meal) {
+        records.set(id, { ...meal, deleted: true })
+      }
+    },
+    findByName: async (name) =>
+      [...records.values()].find(
+        (meal) =>
+          !meal.deleted && meal.name.toLowerCase() === name.toLowerCase(),
+      ),
+  }
+}
 
 describe('findOrCreateMeal', () => {
-  it('creates a meal with the current plan and slot when the name is new', async () => {
-    const repository = new DexieMealRepository(database)
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { onLine: true })
+  })
 
-    const result = await findOrCreateMeal(repository, '  Lentil soup  ', 'daughter', 'dinner')
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('creates a meal with the current plan and slot when the name is new', async () => {
+    const repository = createMealRepository()
+
+    const result = await findOrCreateMeal(
+      repository,
+      '  Lentil soup  ',
+      'daughter',
+      'dinner',
+    )
 
     expect(result.created).toBe(true)
     expect(result.meal).toMatchObject({
@@ -40,12 +60,12 @@ describe('findOrCreateMeal', () => {
   })
 
   it('reuses a case-insensitive match instead of creating a duplicate', async () => {
-    const repository = new DexieMealRepository(database)
-    const meal = {
+    const repository = createMealRepository()
+    const meal: Meal = {
       id: 'existing-meal',
       name: 'Pasta',
-      category: 'lunch' as const,
-      suitableFor: ['adults'] as const,
+      category: 'lunch',
+      suitableFor: ['adults'],
       favorite: true,
       ingredientIds: [],
       useCount: 3,
@@ -53,11 +73,16 @@ describe('findOrCreateMeal', () => {
       updatedAt: new Date().toISOString(),
       deleted: false,
     }
-    await repository.upsert({ ...meal, suitableFor: [...meal.suitableFor] })
+    await repository.upsert(meal)
 
-    const result = await findOrCreateMeal(repository, 'pAsTa', 'daughter', 'dinner')
+    const result = await findOrCreateMeal(
+      repository,
+      'pAsTa',
+      'daughter',
+      'dinner',
+    )
 
-    expect(result).toEqual({ meal: await repository.get('existing-meal'), created: false })
+    expect(result).toEqual({ meal, created: false })
     expect(await repository.list()).toHaveLength(1)
   })
 })

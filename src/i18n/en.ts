@@ -7,6 +7,17 @@ export const en = {
     toBuy: 'To Buy',
     settings: 'Settings',
   },
+  connection: {
+    live: 'Live',
+    reconnecting: 'Reconnecting…',
+    offline: 'Offline (read-only)',
+    offlineBanner: 'Offline: showing last saved data. Editing is paused.',
+    offlineWriteError: "You're offline. Changes can't be saved right now.",
+  },
+  data: {
+    refreshError: "We couldn't refresh this data. Please try again.",
+    retry: 'Retry',
+  },
   toBuy: {
     navigationCount: (count: number) =>
       `To Buy, ${count} ${count === 1 ? 'item' : 'items'}`,
@@ -39,6 +50,7 @@ export const en = {
     restockSuccess: (count: number) =>
       `${count} ${count === 1 ? 'item' : 'items'} marked as restocked.`,
     restockError: 'Some items could not be marked as restocked.',
+    saveError: 'The bought status could not be updated.',
     clearSuccess: 'All To Buy flags cleared.',
     clearError: 'Some To Buy flags could not be cleared.',
   },
@@ -97,6 +109,7 @@ export const en = {
     weekUndoError: 'The week could not be restored.',
   },
   settings: {
+    loading: 'Loading settings…',
     loadError: 'Settings could not be loaded.',
     weekStartTitle: 'Week starts on',
     weekStartDescription:
@@ -120,7 +133,7 @@ export const en = {
     importConfirmation: (name: string) =>
       `Import “${name}”? Choose how to apply the backup.`,
     replaceDescription:
-      'Replace deletes all current dishes, pantry items, plans, and settings before importing.',
+      'Replace soft-deletes the household’s current dishes, pantry items, and plans before importing. This affects everyone in the household.',
     mergeDescription:
       'Merge keeps records not in the backup and adds or updates records by ID. Backup settings replace current settings.',
     replace: 'Replace',

@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import { findOrCreateMeal } from '../../data/mealLibrary'
@@ -85,8 +86,10 @@ export function CellEditor({
   onMealAdded: (name: string) => void
 }) {
   const { meals, plans, pantry } = useRepositories()
-  const mealLibrary = useMeals() ?? []
-  const pantryItems = usePantryItems()
+  const mealsQuery = useMeals()
+  const pantryQuery = usePantryItems()
+  const mealLibrary = mealsQuery.data ?? []
+  const pantryItems = pantryQuery.data
   const [drafts, setDrafts] = useState<EditableDishDraft[]>(() =>
     entries.length > 0
       ? entries.map((entry) => createDraft(entry))
@@ -102,6 +105,7 @@ export function CellEditor({
   const [availabilityError, setAvailabilityError] = useState<string>()
   const [availabilityMessage, setAvailabilityMessage] = useState<string>()
   const [focusDraftKey, setFocusDraftKey] = useState<string>()
+  const knownIds = useRef(entries.map((entry) => entry.id))
   const nameInputRefs = useRef(new Map<string, HTMLInputElement>())
   const browseButtonRef = useRef<HTMLButtonElement | null>(null)
 
@@ -406,7 +410,7 @@ export function CellEditor({
           mealId: meal.id,
         })
       }
-      await plans.saveCell(date, plan, slot, cellDrafts)
+      await plans.saveCell(date, plan, slot, cellDrafts, knownIds.current)
       const toastMessage =
         createdNames.length === 1
           ? en.meals.addedToLibrary(createdNames[0] ?? '')
@@ -428,7 +432,13 @@ export function CellEditor({
     setSaving(true)
     setError(undefined)
     try {
-      const { deletedIds } = await plans.saveCell(date, plan, slot, [])
+      const { deletedIds } = await plans.saveCell(
+        date,
+        plan,
+        slot,
+        [],
+        knownIds.current,
+      )
       onCleared(deletedIds)
     } catch {
       setError(en.editor.clearError)
@@ -490,6 +500,13 @@ export function CellEditor({
       <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
         {entries.length > 0 ? en.editor.editTitle : en.editor.addTitle}
       </h2>
+      <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+      <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
+      {mealsQuery.loading && !mealsQuery.data && (
+        <p role="status" className="mt-3 text-sm text-slate-500">
+          {en.meals.loading}
+        </p>
+      )}
       <form
         className="mt-4 space-y-4"
         onSubmit={handleSubmit}
