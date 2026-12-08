@@ -3,7 +3,9 @@ import { getSupabaseClient } from './client'
 
 let pendingSession: Promise<Session> | undefined
 
-export function ensureSession(): Promise<Session> {
+export function ensureSession(
+  getCaptchaToken: () => Promise<string>,
+): Promise<Session> {
   if (!pendingSession) {
     pendingSession = (async () => {
       const supabase = getSupabaseClient()
@@ -17,8 +19,11 @@ export function ensureSession(): Promise<Session> {
         return data.session
       }
 
+      const captchaToken = await getCaptchaToken()
       const { data: signInData, error: signInError } =
-        await supabase.auth.signInAnonymously()
+        await supabase.auth.signInAnonymously({
+          options: { captchaToken },
+        })
 
       if (signInError) {
         throw signInError

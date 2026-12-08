@@ -19,6 +19,15 @@ export const en = {
     reload: 'Reload',
     updateError: 'The update could not be applied. Please try reloading.',
   },
+  auth: {
+    signInHelp:
+      'A quick security check is needed to start a new session. Please try again.',
+    signInFailed:
+      "We couldn't complete the security check. Check your connection and retry.",
+    turnstileNotConfigured:
+      'Sign-in security is not configured for this site yet. Please try again later.',
+    retry: 'Try again',
+  },
   data: {
     refreshError: "We couldn't refresh this data. Please try again.",
     retry: 'Retry',
