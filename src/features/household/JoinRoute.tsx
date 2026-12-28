@@ -38,7 +38,7 @@ export function JoinRoute() {
     <main
       role="status"
       aria-live="polite"
-      className="grid min-h-screen place-items-center px-4 py-10"
+      className="grid min-h-[100dvh] place-items-center px-4 py-10"
     >
       <p className="text-sm font-medium text-slate-700">
         Joining your household...

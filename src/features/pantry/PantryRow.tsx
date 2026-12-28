@@ -85,7 +85,7 @@ export function PantryRow({
           {en.pantry.buy}
         </label>
 
-        <label className="min-w-36 flex-1 sm:flex-none">
+        <label className="min-w-0 flex-1 sm:flex-none">
           <span className="sr-only">
             {en.pantry.quantityLabel(item.name)}
           </span>

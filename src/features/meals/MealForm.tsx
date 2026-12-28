@@ -6,6 +6,8 @@ import { usePantryItems } from '../../data/hooks'
 import type { Meal, MealSlot, PantryItem, PlanType } from '../../types/models'
 import { en } from '../../i18n/en'
 import { mealSlots } from '../planner/mealSlots'
+import { createId } from '../../lib/id'
+import { scrollFocusedFieldIntoView } from '../../lib/scrollFocusedField'
 
 function isMealCategory(value: string): value is MealSlot | 'any' {
   return value === 'any' || mealSlots.some((item) => item.slot === value)
@@ -101,7 +103,7 @@ export function MealForm({
     setIngredientError(undefined)
     const timestamp = new Date().toISOString()
     const item: PantryItem = {
-      id: globalThis.crypto.randomUUID(),
+      id: createId(),
       name: trimmedIngredientSearch,
       category: en.pantry.otherCategory,
       status: 'in_stock',
@@ -149,7 +151,7 @@ export function MealForm({
     const timestamp = new Date().toISOString()
     try {
       await onSave({
-        id: meal?.id ?? globalThis.crypto.randomUUID(),
+        id: meal?.id ?? createId(),
         name: trimmedName,
         notes: notes.trim() || undefined,
         category,
@@ -179,7 +181,7 @@ export function MealForm({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/35 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/35 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] min-[900px]:items-center min-[900px]:p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget && !saving) {
           onCancel()
@@ -190,15 +192,51 @@ export function MealForm({
         role="dialog"
         aria-modal="true"
         aria-labelledby="meal-form-title"
-        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6"
+        className="flex h-[100dvh] max-h-[100dvh] w-full max-w-xl flex-col overflow-hidden bg-white shadow-xl min-[900px]:h-auto min-[900px]:max-h-[90dvh] min-[900px]:overflow-y-auto min-[900px]:rounded-2xl min-[900px]:p-6"
       >
+        <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-slate-200 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 min-[900px]:hidden">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onCancel}
+            className="min-h-11 justify-self-start rounded-lg px-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+          >
+            {en.meals.cancel}
+          </button>
+          <h2
+            id="meal-form-title"
+            className="max-w-[52vw] truncate text-center text-base font-semibold text-slate-900"
+          >
+            {title}
+          </h2>
+          <button
+            type="submit"
+            form="meal-form"
+            disabled={
+              saving ||
+              addingIngredient ||
+              !trimmedName ||
+              Boolean(duplicate)
+            }
+            className="min-h-11 justify-self-end rounded-lg bg-[#426d4c] px-3 text-sm font-semibold text-white hover:bg-[#355d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {en.meals.save}
+          </button>
+        </header>
         <h2
-          id="meal-form-title"
-          className="text-xl font-semibold text-slate-900"
+          className="hidden text-xl font-semibold text-slate-900 min-[900px]:block"
         >
           {title}
         </h2>
-        <form className="mt-5 space-y-4" onSubmit={handleSubmit} onKeyDown={handleKeyDown}>
+        <form
+          id="meal-form"
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] [scroll-padding-block:1rem] min-[900px]:mt-5 min-[900px]:flex-none min-[900px]:overflow-visible min-[900px]:p-0"
+          onSubmit={handleSubmit}
+          onKeyDown={handleKeyDown}
+          onFocusCapture={(event) =>
+            scrollFocusedFieldIntoView(event.target)
+          }
+        >
           <div>
             <label
               htmlFor="meal-name"
@@ -423,7 +461,7 @@ export function MealForm({
             </p>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <div className="hidden justify-end gap-2 border-t border-slate-100 pt-4 min-[900px]:flex">
             <button
               type="button"
               disabled={saving}

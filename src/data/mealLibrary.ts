@@ -1,6 +1,7 @@
 import type { MealRepository } from './repositories'
 import type { Meal, MealSlot, PlanType } from '../types/models'
 import { assertOnline } from './supabase/offline'
+import { createId } from '../lib/id'
 
 export async function findOrCreateMeal(
   meals: MealRepository,
@@ -21,7 +22,7 @@ export async function findOrCreateMeal(
 
   const timestamp = new Date().toISOString()
   const meal: Meal = {
-    id: globalThis.crypto.randomUUID(),
+    id: createId(),
     name: normalizedName,
     category: slot,
     suitableFor: [plan],

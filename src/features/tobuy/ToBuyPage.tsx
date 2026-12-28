@@ -7,6 +7,7 @@ import { usePantryItems } from '../../data/hooks'
 import { en } from '../../i18n/en'
 import type { PantryItem } from '../../types/models'
 import { buildToBuyList, formatToBuyText } from '../../lib/toBuy'
+import { createId } from '../../lib/id'
 import {
   markPantryItemRestocked,
   withBought,
@@ -64,7 +65,7 @@ export function ToBuyPage() {
     setStatus(undefined)
     const timestamp = new Date().toISOString()
     const item: PantryItem = {
-      id: globalThis.crypto.randomUUID(),
+      id: createId(),
       name: itemName,
       category: itemCategory,
       status: 'in_stock',

@@ -51,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   if (error) {
     return (
-      <main className="grid min-h-screen place-items-center px-4 py-10">
+      <main className="grid min-h-[100dvh] place-items-center px-4 py-10">
         <section className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-semibold text-slate-900">
             We couldn&apos;t sign you in
@@ -81,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <main
       role="status"
       aria-live="polite"
-      className="grid min-h-screen place-items-center px-4 py-10"
+      className="grid min-h-[100dvh] place-items-center px-4 py-10"
     >
       <p className="text-sm font-medium text-slate-700">
         Connecting to Meal Planner...

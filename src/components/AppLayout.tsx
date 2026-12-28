@@ -39,14 +39,17 @@ function PrimaryNavigationLink({
       }
       className={({ isActive }) =>
         [
-          'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
-          mobile ? 'flex-1 px-1 text-xs sm:text-sm' : 'px-3 text-sm',
+          'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
+          mobile
+            ? 'h-14 flex-1 flex-col gap-0 px-1 text-[0.7rem] leading-4'
+            : 'px-3 text-sm',
           isActive
             ? 'bg-[#eaf1e9] text-[#355d3d]'
             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
         ].join(' ')
       }
     >
+      {mobile && <MobileNavigationIcon to={to} />}
       <span>{label}</span>
       {showCount && (
         <span
@@ -57,6 +60,32 @@ function PrimaryNavigationLink({
         </span>
       )}
     </NavLink>
+  )
+}
+
+function MobileNavigationIcon({ to }: { to: string }) {
+  const iconPath =
+    to === '/'
+      ? 'M3 10.5 12 3l9 7.5M5.25 9v11.25h13.5V9M9 20.25v-6h6v6'
+      : to === '/meals'
+        ? 'M5.25 4.5h13.5v15H5.25zM8.25 8.25h7.5M8.25 12h7.5M8.25 15.75h4.5'
+        : to === '/pantry'
+          ? 'm4.5 7.5 7.5-4.125L19.5 7.5v9L12 20.625 4.5 16.5zM4.5 7.5 12 12l7.5-4.5M12 12v8.625'
+          : 'M3 4.5h2.25l2.25 11.25h10.5l2.25-8.25H6.75M9 19.5h.008M18 19.5h.008'
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-5 shrink-0"
+    >
+      <path d={iconPath} />
+    </svg>
   )
 }
 
@@ -135,7 +164,7 @@ export function AppLayout() {
   }, [])
 
   return (
-    <div className="app-shell flex min-h-screen flex-col">
+    <div className="app-shell flex min-h-[100dvh] min-w-0 flex-col">
       <a
         href="#main-content"
         className="app-skip-link sr-only z-20 rounded-md bg-white px-4 py-3 text-[#355d3d] focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:outline-2 focus:outline-offset-2 focus:outline-[#426d4c]"
@@ -143,8 +172,8 @@ export function AppLayout() {
         {en.accessibility.skipToContent}
       </a>
 
-      <header className="app-header sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <header className="app-header sticky top-0 z-10 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 pl-[calc(1rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] lg:pl-[calc(2rem+env(safe-area-inset-left))] lg:pr-[calc(2rem+env(safe-area-inset-right))]">
           <Link
             to="/"
             aria-label={en.appName}
@@ -165,7 +194,7 @@ export function AppLayout() {
 
           <nav
             aria-label={en.accessibility.primaryNavigation}
-            className="hidden items-center gap-1 md:flex"
+            className="hidden items-center gap-1 min-[900px]:flex"
           >
             {primaryNavigation.map((item) => (
               <PrimaryNavigationLink
@@ -216,16 +245,16 @@ export function AppLayout() {
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-10 lg:px-8"
+        className="mx-auto min-w-0 w-full max-w-7xl flex-1 pl-[calc(1rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))] pt-8 pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] min-[900px]:pb-10 lg:pl-[calc(2rem+env(safe-area-inset-left))] lg:pr-[calc(2rem+env(safe-area-inset-right))]"
       >
         <Outlet />
       </main>
 
       <nav
         aria-label={en.accessibility.mobileNavigation}
-        className="app-mobile-navigation fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur md:hidden"
+        className="app-mobile-navigation fixed inset-x-0 bottom-0 z-10 h-[calc(3.5rem+env(safe-area-inset-bottom))] border-t border-slate-200 bg-white/95 pl-[calc(0.5rem+env(safe-area-inset-left))] pr-[calc(0.5rem+env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] backdrop-blur min-[900px]:hidden"
       >
-        <div className="mx-auto flex max-w-lg items-center justify-between gap-1">
+        <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-1">
           {primaryNavigation.map((item) => (
             <PrimaryNavigationLink
               key={item.to}

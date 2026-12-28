@@ -3,6 +3,7 @@ import { PageTitle } from '../../components/PageTitle'
 import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { usePantryItems } from '../../data/hooks'
+import { createId } from '../../lib/id'
 import type { PantryItem } from '../../types/models'
 import { en } from '../../i18n/en'
 import { PantryRow } from './PantryRow'
@@ -90,7 +91,7 @@ export function PantryPage() {
     setError(undefined)
     const timestamp = new Date().toISOString()
     const item: PantryItem = {
-      id: globalThis.crypto.randomUUID(),
+      id: createId(),
       name: itemName,
       category: itemCategory,
       status: 'in_stock',

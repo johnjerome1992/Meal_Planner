@@ -5,8 +5,10 @@ import { useRepositories } from '../../data/DataProvider'
 import { useMeals, usePantryItems } from '../../data/hooks'
 import type { Meal, MealSlot, PlanType } from '../../types/models'
 import { getMealAvailability } from '../../lib/availability'
+import { createId } from '../../lib/id'
 import { en } from '../../i18n/en'
 import { mealSlots } from './mealSlots'
+import { scrollFocusedFieldIntoView } from '../../lib/scrollFocusedField'
 
 type MealFilter = 'all' | 'favorites' | 'recent' | MealSlot
 
@@ -112,7 +114,7 @@ export function MealPickerPanel({
     setError(undefined)
     const timestamp = new Date().toISOString()
     const meal: Meal = {
-      id: globalThis.crypto.randomUUID(),
+      id: createId(),
       name,
       notes: newNotes.trim() || undefined,
       category: slot,
@@ -156,9 +158,12 @@ export function MealPickerPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="meal-picker-title"
-        className="flex h-full w-full flex-col bg-white shadow-xl min-[900px]:max-w-md meal-picker-panel-enter"
+        className="flex h-[100dvh] max-h-[100dvh] w-full flex-col bg-white shadow-xl min-[900px]:h-full min-[900px]:max-h-none min-[900px]:max-w-md meal-picker-panel-enter"
+        onFocusCapture={(event) =>
+          scrollFocusedFieldIntoView(event.target)
+        }
       >
-        <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 pt-[calc(1rem+env(safe-area-inset-top))] pb-4 min-[900px]:pt-4">
           <div>
             <h2
               id="meal-picker-title"
@@ -303,7 +308,7 @@ export function MealPickerPanel({
                       className="min-h-11 min-w-0 flex-1 rounded-lg py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="block font-semibold text-slate-900">
+                        <span className="block min-w-0 break-words font-semibold text-slate-900">
                           {meal.name}
                         </span>
                         {isSelected && (
