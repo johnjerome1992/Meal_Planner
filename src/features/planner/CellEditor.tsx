@@ -24,6 +24,8 @@ import type {
 import { getMealAvailability } from '../../lib/availability'
 import { en } from '../../i18n/en'
 import { isLocalWriteEcho, isRemoteCellChange } from '../../lib/cellChanges'
+import { createId } from '../../lib/id'
+import { scrollFocusedFieldIntoView } from '../../lib/scrollFocusedField'
 import { MealPickerPanel } from './MealPickerPanel'
 
 type PopoverAnchor = {
@@ -40,7 +42,7 @@ const maxDishesPerCell = 10
 
 function createDraft(draft: Partial<CellDishDraft> = {}): EditableDishDraft {
   return {
-    key: globalThis.crypto.randomUUID(),
+    key: createId(),
     id: draft.id,
     title: draft.title ?? '',
     details: draft.details,
@@ -108,10 +110,12 @@ export function CellEditor({
   const [availabilityMessage, setAvailabilityMessage] = useState<string>()
   const [focusDraftKey, setFocusDraftKey] = useState<string>()
   const [remoteCellChanged, setRemoteCellChanged] = useState(false)
+  const [suggestionListMaxHeight, setSuggestionListMaxHeight] = useState(176)
   const knownIds = useRef(entries.map((entry) => entry.id))
   const localWriteIds = useRef(new Set<string>())
   const nameInputRefs = useRef(new Map<string, HTMLInputElement>())
   const browseButtonRef = useRef<HTMLButtonElement | null>(null)
+  const suggestionBlurTimeout = useRef<number | undefined>(undefined)
 
   const availabilityByDraft = useMemo(
     () =>
@@ -160,6 +164,39 @@ export function CellEditor({
     setFocusDraftKey(undefined)
   }, [drafts, focusDraftKey])
 
+  useEffect(() => {
+    if (!suggestionsOpenFor) {
+      return
+    }
+
+    const updateSuggestionHeight = () => {
+      const input = nameInputRefs.current.get(suggestionsOpenFor)
+      if (!input) return
+      const rect = input.getBoundingClientRect()
+      const viewport = window.visualViewport
+      const viewportTop = viewport?.offsetTop ?? 0
+      const viewportBottom =
+        viewportTop + (viewport?.height ?? window.innerHeight)
+      const available = Math.floor(viewportBottom - rect.bottom - 8)
+      setSuggestionListMaxHeight(
+        Math.max(44, Math.min(176, available)),
+      )
+    }
+
+    updateSuggestionHeight()
+    window.requestAnimationFrame(updateSuggestionHeight)
+    const timeout = window.setTimeout(updateSuggestionHeight, 350)
+    window.addEventListener('resize', updateSuggestionHeight)
+    window.visualViewport?.addEventListener('resize', updateSuggestionHeight)
+    window.visualViewport?.addEventListener('scroll', updateSuggestionHeight)
+    return () => {
+      window.clearTimeout(timeout)
+      window.removeEventListener('resize', updateSuggestionHeight)
+      window.visualViewport?.removeEventListener('resize', updateSuggestionHeight)
+      window.visualViewport?.removeEventListener('scroll', updateSuggestionHeight)
+    }
+  }, [suggestionsOpenFor])
+
   useEffect(
     () =>
       changeBus.on('plan_entries', (event) => {
@@ -171,6 +208,15 @@ export function CellEditor({
         }
       }),
     [date, plan, slot],
+  )
+
+  useEffect(
+    () => () => {
+      if (suggestionBlurTimeout.current !== undefined) {
+        window.clearTimeout(suggestionBlurTimeout.current)
+      }
+    },
+    [],
   )
 
   function updateDraft(key: string, patch: Partial<EditableDishDraft>) {
@@ -225,7 +271,7 @@ export function CellEditor({
           (second.lastUsedAt ?? '').localeCompare(first.lastUsedAt ?? '') ||
           first.name.localeCompare(second.name),
       )
-      .slice(0, 8)
+      .slice(0, 4)
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -503,10 +549,12 @@ export function CellEditor({
       role="dialog"
       aria-modal={isBottomSheet || undefined}
       aria-hidden={browseOpen || undefined}
-      aria-labelledby="cell-editor-title"
+      aria-labelledby={
+        isBottomSheet ? 'cell-editor-mobile-title' : 'cell-editor-title'
+      }
       className={
         isBottomSheet
-          ? 'bottom-sheet-enter max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white px-5 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl'
+          ? 'bottom-sheet-enter flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden rounded-none bg-white pt-[env(safe-area-inset-top)] shadow-xl'
           : 'fixed z-50 max-h-[calc(100dvh-1rem)] w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl'
       }
       style={
@@ -522,29 +570,65 @@ export function CellEditor({
             }
       }
     >
-      <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
-        {entries.length > 0 ? en.editor.editTitle : en.editor.addTitle}
-      </h2>
-      {remoteCellChanged && (
-        <p
-          role="status"
-          className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
-        >
-          {en.editor.remoteCellChange}
-        </p>
+      {isBottomSheet && (
+        <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-slate-200 px-3 py-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onCancel}
+            className="min-h-11 justify-self-start rounded-lg px-2 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+          >
+            {en.editor.cancel}
+          </button>
+          <h2
+            id="cell-editor-mobile-title"
+            className="max-w-[52vw] truncate text-center text-base font-semibold text-slate-900"
+          >
+            {entries.length > 0 ? en.editor.editTitle : en.editor.addTitle}
+          </h2>
+          <button
+            type="submit"
+            form="cell-editor-form"
+            disabled={saving}
+            className="min-h-11 justify-self-end rounded-lg bg-[#426d4c] px-3 text-sm font-semibold text-white hover:bg-[#355d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60"
+          >
+            {en.editor.save}
+          </button>
+        </header>
       )}
-      <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
-      <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
-      {mealsQuery.loading && !mealsQuery.data && (
-        <p role="status" className="mt-3 text-sm text-slate-500">
-          {en.meals.loading}
-        </p>
+      {!isBottomSheet && (
+        <h2 id="cell-editor-title" className="text-lg font-semibold text-slate-900">
+          {entries.length > 0 ? en.editor.editTitle : en.editor.addTitle}
+        </h2>
       )}
       <form
-        className="mt-4 space-y-4"
+        id="cell-editor-form"
+        className={
+          isBottomSheet
+            ? 'min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] [scroll-padding-block:1rem]'
+            : 'mt-4 space-y-4'
+        }
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
+        onFocusCapture={(event) =>
+          scrollFocusedFieldIntoView(event.target)
+        }
       >
+        {remoteCellChanged && (
+          <p
+            role="status"
+            className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+          >
+            {en.editor.remoteCellChange}
+          </p>
+        )}
+        <QueryNotice error={mealsQuery.error} onRetry={mealsQuery.refetch} />
+        <QueryNotice error={pantryQuery.error} onRetry={pantryQuery.refetch} />
+        {mealsQuery.loading && !mealsQuery.data && (
+          <p role="status" className="text-sm text-slate-500">
+            {en.meals.loading}
+          </p>
+        )}
         <div className="space-y-4">
           {drafts.map((draft, index) => {
             const suggestions = suggestionsFor(draft)
@@ -583,6 +667,7 @@ export function CellEditor({
                       }}
                       id={`cell-dish-name-${draft.key}`}
                       type="text"
+                      enterKeyHint="done"
                       role="combobox"
                       aria-label={en.editor.dishName(index + 1)}
                       aria-autocomplete="list"
@@ -598,15 +683,25 @@ export function CellEditor({
                       value={draft.title}
                       placeholder={en.editor.dishNamePlaceholder}
                       onFocus={() => {
+                        if (suggestionBlurTimeout.current !== undefined) {
+                          window.clearTimeout(suggestionBlurTimeout.current)
+                          suggestionBlurTimeout.current = undefined
+                        }
                         setSuggestionsOpenFor(draft.key)
                         setActiveSuggestionIndex(-1)
                       }}
                       onBlur={() => {
-                        if (suggestionsOpenFor === draft.key) {
-                          setSuggestionsOpenFor(undefined)
-                          setActiveSuggestionIndex(-1)
-                        }
                         setDrafts((current) => expandDrafts(current))
+                        suggestionBlurTimeout.current = window.setTimeout(
+                          () => {
+                            setSuggestionsOpenFor((current) =>
+                              current === draft.key ? undefined : current,
+                            )
+                            setActiveSuggestionIndex(-1)
+                            suggestionBlurTimeout.current = undefined
+                          },
+                          150,
+                        )
                       }}
                       onChange={(event) => {
                         updateDraft(draft.key, {
@@ -623,7 +718,8 @@ export function CellEditor({
                         id={suggestionListId}
                         role="listbox"
                         aria-label={en.meals.searchLabel}
-                        className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+                        style={{ maxHeight: `${suggestionListMaxHeight}px` }}
+                        className="absolute inset-x-0 top-full z-10 mt-1 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
                       >
                         {suggestions.map((meal, suggestionIndex) => (
                           <li
@@ -638,12 +734,18 @@ export function CellEditor({
                               setActiveSuggestionIndex(suggestionIndex)
                             }
                             onClick={() => {
+                              if (suggestionBlurTimeout.current !== undefined) {
+                                window.clearTimeout(
+                                  suggestionBlurTimeout.current,
+                                )
+                                suggestionBlurTimeout.current = undefined
+                              }
                               chooseSuggestion(draft, meal)
                               setSuggestionsOpenFor(undefined)
                               setActiveSuggestionIndex(-1)
                             }}
                             className={[
-                              'cursor-pointer px-3 py-2 text-sm text-slate-800',
+                              'flex min-h-11 cursor-pointer items-center px-3 py-2 text-sm text-slate-800',
                               activeSuggestionIndex === suggestionIndex
                                 ? 'bg-[#eef4ed]'
                                 : 'hover:bg-[#eef4ed]',
@@ -782,7 +884,14 @@ export function CellEditor({
           </p>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <div
+          className={[
+            'flex flex-wrap justify-end gap-2',
+            isBottomSheet
+              ? 'sticky bottom-0 border-t border-slate-200 bg-white px-5 py-2 pb-[env(safe-area-inset-bottom)]'
+              : '',
+          ].join(' ')}
+        >
           {entries.length > 0 && (
             <button
               type="button"
@@ -807,14 +916,20 @@ export function CellEditor({
             type="button"
             disabled={saving}
             onClick={onCancel}
-            className="min-h-11 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60"
+            className={[
+              'min-h-11 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:opacity-60',
+              isBottomSheet ? 'hidden' : '',
+            ].join(' ')}
           >
             {en.editor.cancel}
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="min-h-11 rounded-lg bg-[#426d4c] px-4 text-sm font-semibold text-white hover:bg-[#355d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60"
+            className={[
+              'min-h-11 rounded-lg bg-[#426d4c] px-4 text-sm font-semibold text-white hover:bg-[#355d3d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60',
+              isBottomSheet ? 'hidden' : '',
+            ].join(' ')}
           >
             {en.editor.save}
           </button>
@@ -832,7 +947,7 @@ export function CellEditor({
     <>
       {isBottomSheet ? (
         <div
-          className="fixed inset-0 z-[60] flex items-end bg-slate-950/35 min-[900px]:hidden"
+          className="fixed inset-0 z-[60] flex items-end bg-slate-950/35 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] min-[900px]:hidden"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               onCancel()

@@ -38,6 +38,9 @@ export function DayView({
   const [editingSlot, setEditingSlot] = useState<MealSlot | null>(null)
   const [undoEntryIds, setUndoEntryIds] = useState<string[] | null>(null)
   const [addedMealToast, setAddedMealToast] = useState<string>()
+  const [showSwipeHint, setShowSwipeHint] = useState(() =>
+    window.localStorage.getItem('planner-swipe-hint-shown') !== 'true',
+  )
   const mealsQuery = useMeals()
   const pantryQuery = usePantryItems()
   const meals = mealsQuery.data ?? []
@@ -59,6 +62,14 @@ export function DayView({
   useEffect(() => {
     setSelectedDay(days.includes(today) ? today : days[0])
   }, [weekStart, today])
+
+  useEffect(() => {
+    if (showSwipeHint) {
+      window.localStorage.setItem('planner-swipe-hint-shown', 'true')
+      const timeout = window.setTimeout(() => setShowSwipeHint(false), 6000)
+      return () => window.clearTimeout(timeout)
+    }
+  }, [showSwipeHint])
 
   const closeEditor = useCallback(() => {
     setEditingSlot(null)
@@ -136,7 +147,7 @@ export function DayView({
       <div
         role="group"
         aria-label={en.planner.daySelectorLabel}
-        className="flex gap-2 overflow-x-auto pb-2"
+        className="sticky top-[calc(var(--phone-top-bar-height)+env(safe-area-inset-top))] z-[8] -mx-3 grid grid-cols-7 gap-1 border-b border-slate-200 bg-[#f5f7f5]/95 px-3 py-2 backdrop-blur"
       >
         {days.map((day) => {
           const date = parseISO(day)
@@ -150,7 +161,7 @@ export function DayView({
               aria-label={`${weekdayFormatter.format(date)} ${dateFormatter.format(date)}`}
               onClick={() => setSelectedDay(day)}
               className={[
-                'flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center rounded-xl px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
+                'flex h-12 min-w-0 flex-col items-center justify-center rounded-lg px-0 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
                 isSelected
                   ? 'bg-[#426d4c] text-white'
                   : 'bg-white text-slate-600 hover:bg-slate-100',
@@ -185,11 +196,16 @@ export function DayView({
         aria-label={en.planner.dayCardsLabel}
         className="mt-2"
       >
-        <p className="mb-3 text-xs text-slate-500">
-          {en.planner.swipeToChangeDays}
-        </p>
+        {showSwipeHint && (
+          <p
+            role="status"
+            className="mb-2 text-[13px] text-slate-500"
+          >
+            {en.planner.swipeToChangeDays}
+          </p>
+        )}
         <div
-          className="touch-pan-y space-y-3"
+          className="touch-pan-y border-t border-slate-200"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={() => {
@@ -250,36 +266,20 @@ export function DayView({
                   cardTriggerRef.current = event.currentTarget
                   setEditingSlot(slot)
                 }}
-                className="min-h-24 w-full rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#cbdac9] hover:bg-[#fbfcfa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]"
+                className="grid min-h-14 w-full grid-cols-[72px_minmax(0,1fr)_12px] items-center border-b border-slate-100 bg-transparent py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#426d4c]"
               >
-                <span className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-slate-700">
-                    {label}
-                  </span>
-                  {availabilityDotClass && (
-                    <span
-                      aria-hidden="true"
-                      className={`size-2.5 shrink-0 rounded-full ${availabilityDotClass}`}
-                    />
-                  )}
-                  {cellEntries.length === 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="text-xl font-light text-slate-300"
-                    >
-                      +
-                    </span>
-                  )}
+                <span className="text-[13px] font-medium text-slate-500">
+                  {label}
                 </span>
                 {cellEntries.length > 0 ? (
-                  <span className="mt-2 block">
+                  <span className="min-w-0 pr-2">
                     {cellEntries.map((entry) => (
-                      <span key={entry.id} className="mb-2 block last:mb-0">
-                        <span className="block break-words font-semibold text-slate-900">
+                      <span key={entry.id} className="block py-0.5">
+                        <span className="block break-words text-[16px] font-medium leading-5 text-slate-900">
                           {entry.title}
                         </span>
                         {entry.details && (
-                          <span className="mt-1 block whitespace-pre-wrap break-words text-sm leading-5 text-slate-500">
+                          <span className="mt-0.5 block whitespace-pre-wrap break-words text-[13px] leading-4 text-slate-500">
                             {entry.details}
                           </span>
                         )}
@@ -287,9 +287,17 @@ export function DayView({
                     ))}
                   </span>
                 ) : (
-                  <span className="mt-1 block text-sm text-slate-600">
-                    {en.planner.noMealPlanned}
+                  <span className="text-[16px] font-medium text-slate-400">
+                    + Add
                   </span>
+                )}
+                {availabilityDotClass ? (
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 justify-self-end rounded-full ${availabilityDotClass}`}
+                  />
+                ) : (
+                  <span aria-hidden="true" />
                 )}
               </button>
             )

@@ -10,12 +10,44 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  --phone-text-size: 16px;
+  --phone-secondary-text-size: 13px;
+  --phone-top-bar-height: 48px;
+  --phone-page-title-size: 20px;
+  --phone-list-row-min-height: 52px;
+  --phone-planner-row-min-height: 56px;
+  --phone-group-header-height: 32px;
+  --phone-group-header-text-size: 13px;
+  --phone-screen-padding: 12px;
+  --phone-bottom-nav-height: 56px;
+  --phone-control-radius: 8px;
+  --phone-group-radius: 12px;
 }
 
+html,
 body {
-  min-width: 320px;
-  min-height: 100vh;
+  overflow-x: clip;
+  min-width: 0;
+  min-height: 100dvh;
   margin: 0;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+@media (max-width: 899px) {
+  input,
+  select,
+  textarea {
+    font-size: var(--phone-text-size) !important;
+  }
+
+  button,
+  summary,
+  [role='button'] {
+    min-height: 44px;
+  }
 }
 
 .bottom-sheet-enter {

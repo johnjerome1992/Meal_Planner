@@ -9,6 +9,7 @@ import type {
 } from '../types/models'
 import type { Repositories } from './repositories'
 import { assertOnline } from './supabase/offline'
+import { createId as createRecordId } from '../lib/id'
 
 const backupFormat = 'family-meal-planner'
 const schemaVersion = 1
@@ -229,7 +230,7 @@ export function prepareBackupImport(
   backup: BackupRecords,
   current: ExistingRecords,
   mode: ImportMode,
-  createId: () => string = () => globalThis.crypto.randomUUID(),
+  createId: () => string = createRecordId,
 ): PreparedBackupImport {
   const currentPantry = current.pantry.filter((item) => !item.deleted)
   const currentMeals = current.meals.filter((meal) => !meal.deleted)
@@ -411,7 +412,7 @@ export async function importBackup(
     repositories.pantry.list(),
     repositories.plans.listAll(),
   ])
-  const createId = () => globalThis.crypto.randomUUID()
+  const createId = createRecordId
   const prepared = prepareBackupImport(
     backup.data,
     {

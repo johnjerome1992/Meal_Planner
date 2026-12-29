@@ -1,4 +1,5 @@
 import { getWeekStart } from '../../lib/dates'
+import { createId } from '../../lib/id'
 import { planCopyWeek } from '../../lib/copyWeekPlan'
 import type {
   CellDishDraft,
@@ -150,7 +151,7 @@ export class SupabasePlanRepository implements PlanRepository {
       p_plan: plan,
       p_slot: slot,
       p_drafts: drafts.map((draft) => ({
-        id: draft.id ?? globalThis.crypto.randomUUID(),
+        id: draft.id ?? createId(),
         title: draft.title,
         details: draft.details ?? null,
         meal_id: draft.mealId ?? null,
@@ -295,7 +296,7 @@ export class SupabasePlanRepository implements PlanRepository {
     const timestamp = new Date().toISOString()
     const entries: PlanEntry[] = planCopy.toInsert.map((copy) => ({
       ...copy,
-      id: globalThis.crypto.randomUUID(),
+      id: createId(),
       createdAt: timestamp,
       updatedAt: timestamp,
       deleted: false,

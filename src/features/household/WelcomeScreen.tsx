@@ -125,7 +125,7 @@ export function WelcomeScreen({
   }
 
   return (
-    <main className="mx-auto grid min-h-screen w-full max-w-3xl content-center gap-5 px-4 py-10">
+    <main className="mx-auto grid min-h-[100dvh] w-full max-w-3xl content-center gap-5 px-4 py-10">
       <header className="text-center">
         <h1 className="text-2xl font-semibold text-slate-900">
           Welcome to Family Meal Planner
