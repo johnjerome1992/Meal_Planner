@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Toast } from './Toast'
+import { SettingsLink } from './PageHeader'
 import {
   isNetworkUnavailable,
   onNetworkStatusChange,
@@ -41,7 +42,7 @@ function PrimaryNavigationLink({
         [
           'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
           mobile
-            ? 'h-14 flex-1 flex-col gap-0 px-1 text-[0.7rem] leading-4'
+            ? 'h-14 flex-1 flex-col gap-0 px-1 text-xs leading-4'
             : 'px-3 text-sm',
           isActive
             ? 'bg-[#eaf1e9] text-[#355d3d]'
@@ -49,9 +50,21 @@ function PrimaryNavigationLink({
         ].join(' ')
       }
     >
-      {mobile && <MobileNavigationIcon to={to} />}
+      {mobile ? (
+        <span className="relative inline-flex size-6 items-center justify-center">
+          <MobileNavigationIcon to={to} />
+          {showCount && toBuyCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute -right-1.5 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#426d4c] px-1 text-[10px] font-semibold leading-none text-white"
+            >
+              {toBuyCount}
+            </span>
+          )}
+        </span>
+      ) : null}
       <span>{label}</span>
-      {showCount && (
+      {!mobile && showCount && (
         <span
           aria-hidden="true"
           className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#eaf1e9] px-1.5 py-0.5 text-[0.7rem] font-semibold leading-none text-[#355d3d]"
@@ -86,44 +99,6 @@ function MobileNavigationIcon({ to }: { to: string }) {
     >
       <path d={iconPath} />
     </svg>
-  )
-}
-
-function SettingsLink() {
-  return (
-    <NavLink
-      to="/settings"
-      aria-label={en.navigation.settings}
-      title={en.navigation.settings}
-      className={({ isActive }) =>
-        [
-          'inline-flex size-11 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c]',
-          isActive
-            ? 'bg-[#eaf1e9] text-[#355d3d]'
-            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
-        ].join(' ')
-      }
-    >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        className="size-5"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z"
-        />
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.55 2.55l-.1-.1a1.8 1.8 0 0 0-3.06 1.27v.28a1.8 1.8 0 1 1-3.6 0v-.15a1.8 1.8 0 0 0-3.07-1.27l-.1.1a1.8 1.8 0 1 1-2.55-2.55l.1-.1a1.8 1.8 0 0 0-1.27-3.06h-.28a1.8 1.8 0 1 1 0-3.6h.15a1.8 1.8 0 0 0 1.27-3.07l-.1-.1a1.8 1.8 0 1 1 2.55-2.55l.1.1a1.8 1.8 0 0 0 3.06-1.27v-.28a1.8 1.8 0 1 1 3.6 0v.15a1.8 1.8 0 0 0 3.07 1.27l.1-.1a1.8 1.8 0 1 1 2.55 2.55l-.1.1a1.8 1.8 0 0 0 1.27 3.06h.28a1.8 1.8 0 1 1 0 3.6h-.15A1.8 1.8 0 0 0 19.4 15Z"
-        />
-      </svg>
-    </NavLink>
   )
 }
 
@@ -172,7 +147,12 @@ export function AppLayout() {
         {en.accessibility.skipToContent}
       </a>
 
-      <header className="app-header sticky top-0 z-10 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+      <div
+        id="mobile-page-header"
+        className="app-mobile-page-header fixed inset-x-0 top-0 z-20 border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur min-[900px]:hidden"
+      />
+
+      <header className="app-header sticky top-0 z-10 hidden border-b border-slate-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur min-[900px]:block">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 pl-[calc(1rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] lg:pl-[calc(2rem+env(safe-area-inset-left))] lg:pr-[calc(2rem+env(safe-area-inset-right))]">
           <Link
             to="/"
@@ -245,16 +225,16 @@ export function AppLayout() {
 
       <main
         id="main-content"
-        className="mx-auto min-w-0 w-full max-w-7xl flex-1 pl-[calc(1rem+env(safe-area-inset-left))] pr-[calc(1rem+env(safe-area-inset-right))] pt-8 pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pl-[calc(1.5rem+env(safe-area-inset-left))] sm:pr-[calc(1.5rem+env(safe-area-inset-right))] min-[900px]:pb-10 lg:pl-[calc(2rem+env(safe-area-inset-left))] lg:pr-[calc(2rem+env(safe-area-inset-right))]"
+        className="mx-auto min-w-0 w-full max-w-7xl flex-1 pl-[calc(var(--phone-screen-padding)+env(safe-area-inset-left))] pr-[calc(var(--phone-screen-padding)+env(safe-area-inset-right))] pt-[calc(var(--phone-top-bar-height)+env(safe-area-inset-top)+var(--phone-screen-padding))] pb-[calc(var(--phone-bottom-nav-height)+env(safe-area-inset-bottom))] min-[900px]:pl-[calc(1.5rem+env(safe-area-inset-left))] min-[900px]:pr-[calc(1.5rem+env(safe-area-inset-right))] min-[900px]:pt-8 min-[900px]:pb-10 lg:pl-[calc(2rem+env(safe-area-inset-left))] lg:pr-[calc(2rem+env(safe-area-inset-right))]"
       >
         <Outlet />
       </main>
 
       <nav
         aria-label={en.accessibility.mobileNavigation}
-        className="app-mobile-navigation fixed inset-x-0 bottom-0 z-10 h-[calc(3.5rem+env(safe-area-inset-bottom))] border-t border-slate-200 bg-white/95 pl-[calc(0.5rem+env(safe-area-inset-left))] pr-[calc(0.5rem+env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] backdrop-blur min-[900px]:hidden"
+        className="app-mobile-navigation fixed inset-x-0 bottom-0 z-10 h-[calc(var(--phone-bottom-nav-height)+env(safe-area-inset-bottom))] border-t border-slate-200 bg-white/95 pl-[calc(0.5rem+env(safe-area-inset-left))] pr-[calc(0.5rem+env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] backdrop-blur min-[900px]:hidden"
       >
-        <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-1">
+        <div className="mx-auto flex h-[var(--phone-bottom-nav-height)] max-w-lg items-center justify-between gap-1">
           {primaryNavigation.map((item) => (
             <PrimaryNavigationLink
               key={item.to}

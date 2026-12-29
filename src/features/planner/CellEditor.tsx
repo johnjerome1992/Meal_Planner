@@ -110,6 +110,7 @@ export function CellEditor({
   const [availabilityMessage, setAvailabilityMessage] = useState<string>()
   const [focusDraftKey, setFocusDraftKey] = useState<string>()
   const [remoteCellChanged, setRemoteCellChanged] = useState(false)
+  const [suggestionListMaxHeight, setSuggestionListMaxHeight] = useState(176)
   const knownIds = useRef(entries.map((entry) => entry.id))
   const localWriteIds = useRef(new Set<string>())
   const nameInputRefs = useRef(new Map<string, HTMLInputElement>())
@@ -162,6 +163,39 @@ export function CellEditor({
     nameInputRefs.current.get(focusDraftKey)?.focus()
     setFocusDraftKey(undefined)
   }, [drafts, focusDraftKey])
+
+  useEffect(() => {
+    if (!suggestionsOpenFor) {
+      return
+    }
+
+    const updateSuggestionHeight = () => {
+      const input = nameInputRefs.current.get(suggestionsOpenFor)
+      if (!input) return
+      const rect = input.getBoundingClientRect()
+      const viewport = window.visualViewport
+      const viewportTop = viewport?.offsetTop ?? 0
+      const viewportBottom =
+        viewportTop + (viewport?.height ?? window.innerHeight)
+      const available = Math.floor(viewportBottom - rect.bottom - 8)
+      setSuggestionListMaxHeight(
+        Math.max(44, Math.min(176, available)),
+      )
+    }
+
+    updateSuggestionHeight()
+    window.requestAnimationFrame(updateSuggestionHeight)
+    const timeout = window.setTimeout(updateSuggestionHeight, 350)
+    window.addEventListener('resize', updateSuggestionHeight)
+    window.visualViewport?.addEventListener('resize', updateSuggestionHeight)
+    window.visualViewport?.addEventListener('scroll', updateSuggestionHeight)
+    return () => {
+      window.clearTimeout(timeout)
+      window.removeEventListener('resize', updateSuggestionHeight)
+      window.visualViewport?.removeEventListener('resize', updateSuggestionHeight)
+      window.visualViewport?.removeEventListener('scroll', updateSuggestionHeight)
+    }
+  }, [suggestionsOpenFor])
 
   useEffect(
     () =>
@@ -237,7 +271,7 @@ export function CellEditor({
           (second.lastUsedAt ?? '').localeCompare(first.lastUsedAt ?? '') ||
           first.name.localeCompare(second.name),
       )
-      .slice(0, 8)
+      .slice(0, 4)
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -633,6 +667,7 @@ export function CellEditor({
                       }}
                       id={`cell-dish-name-${draft.key}`}
                       type="text"
+                      enterKeyHint="done"
                       role="combobox"
                       aria-label={en.editor.dishName(index + 1)}
                       aria-autocomplete="list"
@@ -683,7 +718,8 @@ export function CellEditor({
                         id={suggestionListId}
                         role="listbox"
                         aria-label={en.meals.searchLabel}
-                        className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+                        style={{ maxHeight: `${suggestionListMaxHeight}px` }}
+                        className="absolute inset-x-0 top-full z-10 mt-1 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
                       >
                         {suggestions.map((meal, suggestionIndex) => (
                           <li
@@ -709,7 +745,7 @@ export function CellEditor({
                               setActiveSuggestionIndex(-1)
                             }}
                             className={[
-                              'cursor-pointer px-3 py-2 text-sm text-slate-800',
+                              'flex min-h-11 cursor-pointer items-center px-3 py-2 text-sm text-slate-800',
                               activeSuggestionIndex === suggestionIndex
                                 ? 'bg-[#eef4ed]'
                                 : 'hover:bg-[#eef4ed]',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PageTitle } from '../../components/PageTitle'
+import { PageHeader } from '../../components/PageHeader'
 import { QueryNotice } from '../../components/QueryNotice'
 import { useRepositories } from '../../data/DataProvider'
 import { useSettings, useWeekEntries } from '../../data/hooks'
@@ -47,6 +47,8 @@ export function PlannerPage() {
     weekLabel: string
   } | null>(null)
   const actionsMenuRef = useRef<HTMLDetailsElement | null>(null)
+  const phoneActionsMenuRef = useRef<HTMLDetailsElement | null>(null)
+  const phoneDateInputRef = useRef<HTMLInputElement | null>(null)
   const settingsInitialized = useRef(false)
   const settingsQuery = useSettings()
   const entriesQuery = useWeekEntries(weekStart, selectedPlan)
@@ -107,22 +109,33 @@ export function PlannerPage() {
     if (actionsMenuRef.current) {
       actionsMenuRef.current.open = false
     }
+    if (phoneActionsMenuRef.current) {
+      phoneActionsMenuRef.current.open = false
+    }
   }, [])
 
   useEffect(() => {
     const closeOnOutsideInteraction = (event: Event) => {
-      const menu = actionsMenuRef.current
-      if (
-        menu?.open &&
+      const desktopMenu = actionsMenuRef.current
+      const phoneMenu = phoneActionsMenuRef.current
+      const outsideDesktop =
+        desktopMenu?.open &&
         event.target instanceof Node &&
-        !menu.contains(event.target)
-      ) {
+        !desktopMenu.contains(event.target)
+      const outsidePhone =
+        phoneMenu?.open &&
+        event.target instanceof Node &&
+        !phoneMenu.contains(event.target)
+      if (outsideDesktop || outsidePhone) {
         closeActionsMenu()
       }
     }
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && actionsMenuRef.current?.open) {
+      if (
+        event.key === 'Escape' &&
+        (actionsMenuRef.current?.open || phoneActionsMenuRef.current?.open)
+      ) {
         closeActionsMenu()
       }
     }
@@ -302,9 +315,164 @@ export function PlannerPage() {
       aria-labelledby="planner-title"
       aria-busy={!settingsReady}
     >
-      <PageTitle id="planner-title" title={en.navigation.planner} />
+      <PageHeader id="planner-title" title={en.navigation.planner} />
 
-      <div className="mt-6 flex flex-col gap-4">
+      <div className="mt-2 flex flex-col gap-2 min-[900px]:hidden">
+        <div className="grid grid-cols-[minmax(0,1fr)_44px] items-center gap-2">
+          <div
+            role="group"
+            aria-label={en.planner.planSwitchLabel}
+            className="grid h-11 grid-cols-2 rounded-lg border border-slate-200 bg-white p-1"
+          >
+            {(['adults', 'daughter'] as const).map((plan) => (
+              <button
+                key={plan}
+                type="button"
+                aria-pressed={selectedPlan === plan}
+                disabled={!settingsReady || savingPlan}
+                onClick={() => void selectPlan(plan)}
+                className={[
+                  'min-h-9 rounded-md text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#426d4c] disabled:cursor-wait disabled:opacity-60',
+                  selectedPlan === plan
+                    ? plan === 'adults'
+                      ? 'bg-[#eaf1e9] text-[#355d3d]'
+                      : 'bg-[#f1edf6] text-[#594873]'
+                    : 'text-slate-600',
+                ].join(' ')}
+              >
+                {getPlanLabel(plan)}
+              </button>
+            ))}
+          </div>
+
+          <details
+            ref={phoneActionsMenuRef}
+            className="relative"
+            onToggle={(event) => {
+              if (!event.currentTarget.open) setPrintOptionsOpen(false)
+            }}
+          >
+            <summary
+              aria-label={en.planner.actions}
+              className="flex size-11 cursor-pointer list-none items-center justify-center rounded-lg border border-slate-200 bg-white text-xl font-semibold text-slate-700 [&::-webkit-details-marker]:hidden"
+            >
+              <span aria-hidden="true">⋯</span>
+            </summary>
+            <div
+              role="group"
+              aria-label={en.planner.actions}
+              className="absolute right-0 z-30 mt-1 min-w-56 rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+            >
+              <button
+                type="button"
+                disabled={!settingsReady || entries === undefined || actionBusy}
+                onClick={() => void copyLastWeek()}
+                className="min-h-11 w-full rounded-lg px-3 text-left text-[16px] text-slate-700"
+              >
+                {en.planner.copyLastWeek}
+              </button>
+              <button
+                type="button"
+                disabled={!settingsReady || entries === undefined || entries.length === 0 || actionBusy}
+                onClick={requestClearWeek}
+                className="min-h-11 w-full rounded-lg px-3 text-left text-[16px] text-red-700"
+              >
+                {en.planner.clearWeek}
+              </button>
+              <button
+                type="button"
+                aria-expanded={printOptionsOpen}
+                onClick={() => setPrintOptionsOpen((open) => !open)}
+                className="min-h-11 w-full rounded-lg px-3 text-left text-[16px] text-slate-700"
+              >
+                {en.planner.print} / Save as PDF
+              </button>
+              {printOptionsOpen && (
+                <div className="ml-2 border-l border-slate-200 pl-2">
+                  {(['adults', 'daughter', 'both'] as const).map((selection) => (
+                    <button
+                      key={selection}
+                      type="button"
+                      disabled={!settingsReady || actionBusy}
+                      onClick={() => void printWeek(selection)}
+                      className="min-h-11 w-full rounded-lg px-3 text-left text-[16px] text-slate-700"
+                    >
+                      {selection === 'both'
+                        ? en.planner.both
+                        : getPlanLabel(selection)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={!settingsReady}
+                onClick={() => {
+                  setWeekStart(currentWeekStart)
+                  closeActionsMenu()
+                }}
+                className="min-h-11 w-full rounded-lg px-3 text-left text-[16px] text-slate-700"
+              >
+                {en.planner.today}
+              </button>
+            </div>
+          </details>
+        </div>
+
+        <div className="grid h-11 grid-cols-[44px_minmax(0,1fr)_44px] items-center">
+          <button
+            type="button"
+            disabled={!settingsReady}
+            aria-label={en.planner.previousWeek}
+            onClick={() => setWeekStart(subtractWeeks(weekStart))}
+            className="grid size-11 place-items-center rounded-lg text-xl text-slate-700"
+          >
+            <span aria-hidden="true">‹</span>
+          </button>
+          <button
+            type="button"
+            disabled={!settingsReady}
+            onClick={() => {
+              const input = phoneDateInputRef.current
+              if (input?.showPicker) input.showPicker()
+              else input?.click()
+            }}
+            className="min-h-11 truncate px-1 text-center text-[13px] font-semibold text-slate-800"
+          >
+            {weekLabel}
+          </button>
+          <button
+            type="button"
+            disabled={!settingsReady}
+            aria-label={
+              weekStart !== currentWeekStart
+                ? en.planner.today
+                : en.planner.nextWeek
+            }
+            onClick={() =>
+              weekStart !== currentWeekStart
+                ? setWeekStart(currentWeekStart)
+                : setWeekStart(addWeeks(weekStart))
+            }
+            className="grid size-11 place-items-center rounded-lg text-[12px] font-semibold text-slate-700"
+          >
+            <span aria-hidden="true">
+              {weekStart !== currentWeekStart ? en.planner.today : '›'}
+            </span>
+          </button>
+          <input
+            ref={phoneDateInputRef}
+            type="date"
+            aria-label={en.planner.datePickerLabel}
+            value={weekStart}
+            onChange={(event) => chooseDate(event.currentTarget.value)}
+            className="sr-only"
+            tabIndex={-1}
+          />
+        </div>
+      </div>
+
+      <div className="hidden min-[900px]:mt-6 min-[900px]:flex min-[900px]:flex-col min-[900px]:gap-4">
         <div
           role="group"
           aria-label={en.planner.planSwitchLabel}
@@ -512,7 +680,7 @@ export function PlannerPage() {
       {showSundayHint && (
         <aside
           role="status"
-          className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d8e5d7] bg-[#eef4ed] px-4 py-3 text-sm text-[#355d3d]"
+          className="mt-6 hidden flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d8e5d7] bg-[#eef4ed] px-4 py-3 text-sm text-[#355d3d] min-[900px]:flex"
         >
           <span>{en.planner.sundayHint}</span>
           <button
@@ -527,7 +695,7 @@ export function PlannerPage() {
 
       <p
         aria-label={en.planner.selectedPlanAndWeek}
-        className="mt-8 border-t border-slate-200 pt-5 text-sm text-slate-600"
+        className="mt-8 hidden border-t border-slate-200 pt-5 text-sm text-slate-600 min-[900px]:block"
       >
         <span className="font-semibold text-slate-900">{planLabel}</span>
         <span aria-hidden="true" className="px-2 text-slate-400">

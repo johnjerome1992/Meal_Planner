@@ -18,11 +18,13 @@ export function MealForm({
   existingMeals,
   onCancel,
   onSave,
+  onDelete,
 }: {
   meal?: Meal
   existingMeals: Meal[]
   onCancel: () => void
   onSave: (meal: Meal) => Promise<void>
+  onDelete?: () => void
 }) {
   const { pantry } = useRepositories()
   const pantryQuery = usePantryItems()
@@ -251,6 +253,7 @@ export function MealForm({
             <input
               id="meal-name"
               type="text"
+              enterKeyHint="done"
               required
               autoFocus
               value={name}
@@ -394,6 +397,7 @@ export function MealForm({
               <span className="sr-only">{en.meals.searchIngredients}</span>
               <input
                 type="text"
+                enterKeyHint="done"
                 autoComplete="off"
                 value={ingredientSearch}
                 placeholder={en.meals.searchIngredients}
@@ -483,6 +487,16 @@ export function MealForm({
               {en.meals.save}
             </button>
           </div>
+          {meal && onDelete && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onDelete}
+              className="min-h-12 w-full rounded-lg bg-red-50 text-[16px] font-semibold text-red-700 min-[900px]:hidden"
+            >
+              {en.meals.deleteMeal}
+            </button>
+          )}
         </form>
       </section>
     </div>,

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
 import packageInfo from '../../../package.json'
-import { PageTitle } from '../../components/PageTitle'
+import { PageHeader } from '../../components/PageHeader'
 import { useRepositories } from '../../data/DataProvider'
 import { useSettings } from '../../data/hooks'
 import { HouseholdSettings } from '../household/HouseholdSettings'
@@ -122,7 +122,7 @@ export function SettingsPage() {
 
   return (
     <section aria-labelledby="settings-title">
-      <PageTitle id="settings-title" title={en.navigation.settings} />
+      <PageHeader id="settings-title" title={en.navigation.settings} />
 
       <div className="mt-6 max-w-3xl space-y-5">
         {!settingsQuery.data && settingsQuery.loading && (

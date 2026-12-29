@@ -201,6 +201,7 @@ export function MealPickerPanel({
             <span className="sr-only">{en.meals.searchLabel}</span>
             <input
               type="search"
+              enterKeyHint="search"
               autoFocus
               value={search}
               placeholder={en.meals.searchPlaceholder}
@@ -362,6 +363,7 @@ export function MealPickerPanel({
                 <span className="sr-only">{en.meals.name}</span>
                 <input
                   type="text"
+                  enterKeyHint="done"
                   autoFocus
                   required
                   value={newName}
